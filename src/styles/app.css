@@ -851,6 +851,30 @@ button.export svg {
   padding: var(--space-1) var(--space-2) var(--space-4);
   background: var(--panel);
   border-right: var(--hairline);
+  transition:
+    padding 0.22s ease,
+    border-right-width 0.22s ease,
+    visibility 0s;
+}
+
+/* Folded, the column is 0 px, but padding and a border can't shrink below their own width: they'd overhang the
+ * table by 16.5 px with the current item's plate showing through. They fold too, and once the column has closed
+ * nothing of the sidebar draws at all. */
+.no-sidebar .sidebar {
+  padding-inline: 0;
+  border-right-width: 0;
+  visibility: hidden;
+  transition:
+    padding 0.22s ease,
+    border-right-width 0.22s ease,
+    visibility 0s 0.22s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar,
+  .no-sidebar .sidebar {
+    transition: none;
+  }
 }
 
 /* Items keep their width while the sidebar folds, and are clipped rather than squashed. */
