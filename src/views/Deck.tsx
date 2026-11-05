@@ -294,7 +294,7 @@ function Zoomed({
       drawn.current = { centre, playhead, version: version.current };
       const { shown: cuesNow, detailWaveform: closer, selectedCue: picked } = state.current;
       view.current = wave.current.draw({ track, cues: cuesNow, start: landmarks, closer, selected: picked }, centre, span);
-      // The playhead line where the playhead is in the view: centred as it plays, anywhere while the view glides.
+      // The playhead line where the playhead is in the view: centred as it plays, walking across while an overview click holds the view.
       const x = playheadAcross(playhead, centre, span) * element.clientWidth;
       for (const marker of [line.current, mark.current]) if (marker) marker.style.transform = `translateX(${x}px)`;
     },
@@ -592,10 +592,8 @@ export function Deck({ store }: { store: Store }) {
       playhead: () => (here ? player.position() : anchor),
       centre: () => {
         const lead = player.lead?.key === key ? player.lead : null;
-        const now = performance.now();
-        // The glide sets off when playback does.
-        if (lead && here && player.playing && lead.since === null) lead.since = now;
-        const view = viewCentre(here ? player.position() : anchor, span, lead && { start: lead.secs, since: lead.since }, now);
+        const end = (here ? player.durationSecs : 0) || shownTrack?.duration_secs || entry?.row.duration_secs || Infinity;
+        const view = viewCentre(here ? player.position() : anchor, span, lead && lead.secs, end);
         if (lead && view.done) player.releaseLead();
         return view.centre;
       },

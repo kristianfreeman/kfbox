@@ -1841,7 +1841,8 @@ canvas {
   width: 100%;
 }
 
-/* Placed by transform where the playhead is in the view: centred as it plays, anywhere while the view glides. */
+/* Placed by transform where the playhead is in the view: centred as it plays, walking across while an overview
+ * click holds the view. */
 .playhead {
   position: absolute;
   top: 0;
