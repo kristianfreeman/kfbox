@@ -11,6 +11,7 @@ pub mod assistant;
 pub mod autocue;
 mod inbox;
 mod menu;
+mod music;
 mod perf;
 mod player;
 mod usb;
@@ -293,6 +294,9 @@ pub fn commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         inbox::inbox,
         inbox::analyse_inbox,
         inbox::add_from_inbox,
+        music::music_status,
+        music::music_approve,
+        music::music_resume,
         relocate_missing,
         set_rating,
         set_my_tags,
@@ -334,6 +338,19 @@ pub fn context<R: Runtime>() -> tauri::Context<R> {
     tauri::generate_context!()
 }
 
+/// The app run as a helper, from `main`: `--analyse-for-library <kfbox.db> <song>`
+/// analyses a song into the cache and exits, so the Inbox's analysis can run
+/// as its own process at background priority. None for an ordinary launch.
+#[must_use]
+pub fn helper(args: Vec<String>) -> Option<i32> {
+    match args.as_slice() {
+        [flag, db, song] if flag == "--analyse-for-library" => {
+            Some(inbox::analyse_helper(std::path::Path::new(db), std::path::Path::new(song)))
+        }
+        _ => None,
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let result = commands(tauri::Builder::default())
@@ -360,7 +377,11 @@ pub fn run() {
             autocue::start(app.handle().clone());
             perf::start(app.handle());
             watch::start(app.handle().clone());
-            inbox::watch(app.handle().clone());
+            // The smoke test's app touches neither the NAS nor Music.
+            if !smoke_test() {
+                inbox::watch(app.handle().clone());
+                music::start(app.handle().clone());
+            }
             Ok(())
         })
         .run(context());

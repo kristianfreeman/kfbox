@@ -51,8 +51,16 @@ impl Cache {
         }
     }
 
+    /// Opens the cache another process has open too, such as the app's, as a
+    /// helper does: never starting it again, and waiting out the other's writes.
+    pub fn open_shared(path: &Path) -> rusqlite::Result<Self> {
+        Self::open_file(path)
+    }
+
     fn open_file(path: &Path) -> rusqlite::Result<Self> {
         let connection = Connection::open(path)?;
+        // The Inbox's analysis writes from a helper process at the same time.
+        connection.busy_timeout(std::time::Duration::from_secs(5))?;
         connection.execute_batch(
             "PRAGMA journal_mode = WAL;
              CREATE TABLE IF NOT EXISTS analysis (key TEXT PRIMARY KEY, track BLOB NOT NULL);
@@ -61,7 +69,8 @@ impl Cache {
              CREATE TABLE IF NOT EXISTS keys (path TEXT NOT NULL, salt TEXT NOT NULL, size INTEGER NOT NULL,
                  modified INTEGER NOT NULL, key TEXT NOT NULL, PRIMARY KEY (path, salt));
              CREATE TABLE IF NOT EXISTS tags (path TEXT PRIMARY KEY, size INTEGER NOT NULL, modified INTEGER NOT NULL,
-                 tags BLOB NOT NULL);",
+                 tags BLOB NOT NULL);
+             CREATE TABLE IF NOT EXISTS kept (name TEXT PRIMARY KEY, value BLOB NOT NULL);",
         )?;
         Ok(Self { connection })
     }
@@ -295,6 +304,20 @@ pub fn tags(cache: &Mutex<Cache>, path: &Path) -> (Tags, f64) {
         );
     }
     found
+}
+
+/// Keeps a value by name, such as the Inbox's last listing, for when it can't be made again.
+pub fn keep<T: Serialize>(cache: &Mutex<Cache>, name: &str, value: &T) {
+    if let (Ok(bytes), Ok(held)) = (serde_json::to_vec(value), cache.lock()) {
+        let _ = held.connection.execute("INSERT OR REPLACE INTO kept (name, value) VALUES (?1, ?2)", params![name, bytes]);
+    }
+}
+
+/// A value kept by [`keep`].
+pub fn kept<T: serde::de::DeserializeOwned>(cache: &Mutex<Cache>, name: &str) -> Option<T> {
+    let held = cache.lock().ok()?;
+    let bytes: Vec<u8> = held.connection.query_row("SELECT value FROM kept WHERE name = ?1", [name], |r| r.get(0)).optional().ok()??;
+    serde_json::from_slice(&bytes).ok()
 }
 
 /// A track of a rekordbox collection. Tags and cues always come from the

@@ -35,6 +35,21 @@ const COLUMNS: { id: SortColumn; label: string; width: string; column?: ColumnId
   { id: "rating", label: "Rating", width: "68px", column: "rating" },
 ];
 const CUES_WIDTH = "92px";
+/** djq's fit and score, in the Inbox. */
+const FIT_WIDTH = "112px";
+
+/** djq's word on an Inbox song: its score and fit, with the features behind it on hover. */
+function Fit({ entry }: { entry: Entry }) {
+  const djq = entry.djq;
+  if (!djq || (djq.score === null && !djq.fit)) return <span className="faint">—</span>;
+  const detail = [djq.release, djq.label, ...djq.features].filter(Boolean).join(" · ");
+  return (
+    <span title={detail || undefined}>
+      {djq.score !== null && <span className="fit-score">{djq.score.toFixed(2)}</span>}
+      {djq.fit && <span className="fit-word"> {djq.fit}</span>}
+    </span>
+  );
+}
 
 /** Hot cues A to D as pips in their colours, grey when empty, then +N for the rest. */
 function Cues({ entry }: { entry: Entry }) {
@@ -135,7 +150,8 @@ export function TrackTable({ store }: { store: Store }) {
   const rated = rows.some((e) => e.row.rating > 0);
   const shown = COLUMNS.filter((c) => !c.column || (store.columns.includes(c.column) && (c.id !== "rating" || rated)));
   const cues = store.columns.includes("cues");
-  const template = [...shown.map((c) => c.width), ...(cues ? [CUES_WIDTH] : [])].join(" ");
+  const fit = store.inboxShown;
+  const template = [...shown.map((c) => c.width), ...(fit ? [FIT_WIDTH] : []), ...(cues ? [CUES_WIDTH] : [])].join(" ");
 
   const measure = (element: HTMLDivElement) => setScroll({ top: element.scrollTop, height: element.clientHeight || FALLBACK_HEIGHT });
   // The grid only exists once there are tracks, so the observers attach then, not on first mount. Watching the
@@ -196,16 +212,7 @@ export function TrackTable({ store }: { store: Store }) {
     const { row } = entry;
     switch (id) {
       case "title":
-        return entry.likely ? (
-          <>
-            {row.title}
-            <span className="likely" title={`Likely in the library already: ${entry.likely.artist} – ${entry.likely.title}`}>
-              In library?
-            </span>
-          </>
-        ) : (
-          row.title
-        );
+        return row.title;
       case "artist":
         return row.artist;
       case "bpm":
@@ -255,6 +262,11 @@ export function TrackTable({ store }: { store: Store }) {
             {sort?.column === id && (sort.descending ? " ↓" : " ↑")}
           </button>
         ))}
+        {fit && (
+          <span className="c-fit" role="columnheader" title="djq's score and fit">
+            Fit
+          </span>
+        )}
         {cues && (
           <span className="c-cues" role="columnheader">
             Cues
@@ -287,6 +299,11 @@ export function TrackTable({ store }: { store: Store }) {
                   {cell(entry, id)}
                 </span>
               ))}
+              {fit && (
+                <span className="c-fit" role="gridcell">
+                  <Fit entry={entry} />
+                </span>
+              )}
               {cues && (
                 <span className="c-cues" role="gridcell">
                   <Cues entry={entry} />

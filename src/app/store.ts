@@ -8,12 +8,14 @@ import type {
   AutoCueEvent,
   Cue,
   CueEdit,
+  Djq,
   Drive,
   GridEdit,
   HistoryEntry,
   ImportReport,
   InboxSettings,
   LibraryChange,
+  MusicStatus,
   Listing,
   PlaylistItem,
   QuickResult,
@@ -51,8 +53,8 @@ export interface Entry {
   busy?: boolean;
   /** A song in the Inbox, not in the library. */
   inbox?: boolean;
-  /** For an Inbox song, the library's track it's likely the same as. */
-  likely?: TrackRow;
+  /** For an Inbox song, what djq said of it. */
+  djq?: Djq;
 }
 
 /** What the main area shows: the track table, the rules, or the history. */
@@ -235,6 +237,10 @@ export class Store {
   inboxSettings: InboxSettings | null = null;
   /** Songs in the Inbox folder the library already has, which it doesn't show. */
   inboxHeld = 0;
+  /** The Inbox's folder can be read: false while the NAS isn't mounted, when the last listing shows. */
+  inboxAvailable = true;
+  /** How Music's DJ library stands against the library folder. */
+  music: MusicStatus | null = null;
   /** Which sheet is open over the window, if any. */
   sheet: Sheet | null = null;
   /** The last write landed, and nothing has happened since. */
@@ -328,6 +334,19 @@ export class Store {
     this.backend.onLibraryChanged((change) => void this.libraryChanged(change));
     this.backend.onAutoCue((event) => void this.autoCueEvent(event));
     this.backend.onInboxChanged(() => void this.refreshInbox());
+    this.backend.onMusicStatus((status) => {
+      this.music = status;
+      this.changed();
+    });
+    void this.backend
+      .musicStatus()
+      .then((status) => {
+        this.music = status;
+        this.changed();
+      })
+      .catch(() => undefined);
+    // A share's changes made on the NAS itself send no event: coming back to the window looks again.
+    globalThis.addEventListener?.("focus", () => void this.refreshInbox());
     this.inboxSettings = await this.backend.inboxSettings().catch(() => null);
     this.autoCue = await this.backend.autoCueEnabled().catch(() => true);
     if (!this.sidebarOpen) void this.backend.sidebarShown(false).catch(() => undefined);
@@ -941,17 +960,24 @@ export class Store {
     }
     this.counts = { ...this.counts, inbox: inbox.files.length };
     this.inboxHeld = inbox.held;
+    this.inboxAvailable = inbox.available;
     if (this.inboxShown && mine === this.generation) {
       const known = new Map(this.entries.map((e) => [e.key, e]));
       const fresh: string[] = [];
-      this.entries = inbox.files.map(({ row, likely }) => {
+      const away = inbox.available ? undefined : "the NAS isn't mounted";
+      // djq's best first.
+      const files = [...inbox.files].sort((a, b) => (b.djq?.score ?? -1) - (a.djq?.score ?? -1));
+      this.entries = files.map(({ row, djq }) => {
         const kept = known.get(row.path);
-        if (kept) {
-          kept.likely = likely ?? undefined;
+        if (kept && (kept.analysis || away)) {
+          kept.djq = djq ?? undefined;
+          kept.error = away;
+          // Nothing to play while the share is away.
+          kept.path = away ? "" : row.path;
           return kept;
         }
-        fresh.push(row.path);
-        return { key: row.path, path: row.path, row, inbox: true, likely: likely ?? undefined, busy: true };
+        if (!away) fresh.push(row.path);
+        return { key: row.path, path: away ? "" : row.path, row, inbox: true, djq: djq ?? undefined, busy: !away, error: away };
       });
       this.refreshRows();
       this.queueAnalysis(fresh);
@@ -987,7 +1013,7 @@ export class Store {
 
   /** Adds Inbox songs to the library: their files copied (or moved) into the library folder, then imported, analysed and cued. */
   async addFromInbox(entries: Entry[]) {
-    const paths = entries.filter((e) => e.inbox).map((e) => e.path);
+    const paths = entries.filter((e) => e.inbox && e.path).map((e) => e.path);
     if (this.saving || paths.length === 0) return;
     this.saving = true;
     this.justSaved = false;
@@ -1015,6 +1041,18 @@ export class Store {
       this.changed();
       this.stickMayBeBehind();
     }
+  }
+
+  /** Goes ahead with the first backfill of Music's DJ library. */
+  async musicApprove() {
+    this.music = await this.backend.musicApprove().catch((e) => ({ ...this.music!, note: String(e) }));
+    this.changed();
+  }
+
+  /** Goes on adding to Music's DJ library once Music no longer copies files into its folder. */
+  async musicResume() {
+    this.music = await this.backend.musicResume().catch((e) => ({ ...this.music!, note: String(e) }));
+    this.changed();
   }
 
   /** Adds the selected Inbox song. */

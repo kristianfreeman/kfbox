@@ -309,26 +309,44 @@ export interface AutoCueEvent {
   changed: TrackRow[];
 }
 
-/** Whether adding an Inbox song copies its file into the library folder or moves it. */
-export type AddMode = "copy" | "move";
-
-/** The Inbox: the folder looked through for new songs, where added ones go, and how. */
+/** The Inbox: the folder looked through for new songs, and where added ones are copied. */
 export interface InboxSettings {
+  /** Null when turned off. */
   folder: string | null;
   library: string;
-  mode: AddMode;
 }
 
-/** A song in the Inbox, and the library's track it's likely the same as (same artist, title and length). */
+/** What djq said of a song, from its release's `djq.release/1` file. */
+export interface Djq {
+  fit: string | null;
+  score: number | null;
+  /** The score's features, as `name value`. */
+  features: string[];
+  release: string;
+  label: string;
+  isrc: string;
+}
+
 export interface InboxFile {
   row: TrackRow;
-  likely: TrackRow | null;
+  djq: Djq | null;
 }
 
 export interface Inbox {
   folder: string | null;
+  /** The folder could be read. When it can't (the NAS isn't mounted), `files` is the last listing that could. */
+  available: boolean;
   /** The songs the library doesn't have. */
   files: InboxFile[];
-  /** Songs there the library already has, at that path or as a copy: not shown. */
+  /** Songs there the library already has, by bytes or by artist, title and length: not shown. */
   held: number;
+}
+
+/** Keeping Music's DJ library up to date with the library folder. */
+export interface MusicStatus {
+  state: "waiting" | "approve" | "suspect" | "copying" | "adding" | "current";
+  /** Songs the DJ library lacks, as last worked out. */
+  pending: number;
+  added: number;
+  note: string;
 }

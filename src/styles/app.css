@@ -2137,15 +2137,33 @@ button.loop[aria-pressed="true"] {
   background: var(--raised);
 }
 
-/* An Inbox song the library likely has already, in another file. */
-.likely {
-  margin-left: var(--space-2);
-  padding: 1px 6px;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--warn) 18%, transparent);
-  color: var(--warn);
-  font-size: var(--text-xs);
+/* djq's score and fit, in the Inbox. */
+.c-fit {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fit-score {
+  font-variant-numeric: tabular-nums;
   font-weight: 500;
+}
+
+.fit-word {
+  color: var(--muted);
+}
+
+.warn-text {
+  color: var(--warn);
+}
+
+.music-field {
+  align-items: flex-start;
+}
+
+.music-field > span:first-child {
+  width: auto;
+  flex: 1;
 }
 
 .folder-field .path {

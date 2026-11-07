@@ -547,35 +547,33 @@ describe("App", () => {
     expect(document.querySelector(`.rows .row[aria-selected="true"]`)?.textContent).toContain("Tideline");
   });
 
-  it("an Inbox folder chosen in Settings shows its new songs, analysed and cued, to add one or all to the library", async () => {
+  it("the Inbox shows djq's candidates the library lacks, best first, analysed and cued, to add one or all", async () => {
     const store = await open();
     const sidebar = () => within(screen.getByRole("navigation", { name: "Library" }));
-    expect(sidebar().queryByRole("button", { name: /Inbox/ })).toBeNull();
     const before = store.total ?? 0;
 
-    // Settings: a folder, kept with the library folder and copying by default.
-    store.openSheet("settings");
-    // The first Choose… is the Inbox folder's.
-    fireEvent.click((await screen.findAllByRole("button", { name: "Choose…" }))[0]!);
-    await waitFor(() => expect(store.inboxSettings?.folder).toBe("/elsewhere"));
-    expect(screen.getByRole("button", { name: "Copy the file" }).getAttribute("aria-pressed")).toBe("true");
-    store.openSheet(null);
-
+    // On by default, at the NAS's candidates.
     await waitFor(() => expect(sidebar().getByRole("button", { name: /Inbox/ }).textContent).toContain("3"));
     fireEvent.click(sidebar().getByRole("button", { name: /Inbox/ }));
-    await waitFor(() => expect(grid().getByText("Night Drive")).toBeTruthy());
-    expect(screen.getByRole("toolbar", { name: "Inbox" }).textContent).toContain("3 new songs in elsewhere · 2 already in the library");
-    // A likely duplicate is marked, not hidden.
-    expect(grid().getByText("Glasshouse").parentElement?.querySelector(".likely")?.textContent).toBe("In library?");
+    await waitFor(() => expect(grid().getByText("Bird in a Cage")).toBeTruthy());
+    expect(screen.getByRole("toolbar", { name: "Inbox" }).textContent).toContain(
+      "3 new songs in incoming-candidates · 2 already in the library",
+    );
+    // djq's best first, with its score and fit.
+    expect([...document.querySelectorAll(".rows .row .c-fit")].map((c) => c.textContent)).toEqual([
+      "0.86 peak",
+      "0.71 warm-up",
+      "0.64 closing",
+    ]);
     // The rules run on each, as on any track.
     await waitFor(() => expect(store.entries.every((e) => !e.busy && e.applied)).toBe(true));
     expect(store.entries.every((e) => e.inbox && !e.id)).toBe(true);
 
     // Add the selected one: it leaves the Inbox and joins the library, as a change in History.
-    store.select("/Downloads/Promos/Deep Room.wav");
+    store.select(store.entries.find((e) => e.row.title === "Lizard Lurker")!.key);
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(store.counts.inbox).toBe(2));
-    expect(store.entries.map((e) => e.row.title)).not.toContain("Deep Room");
+    expect(store.entries.map((e) => e.row.title)).not.toContain("Lizard Lurker");
     expect(store.total).toBe(before + 1);
     expect(store.status).toContain("Added 1 track");
 
@@ -591,8 +589,43 @@ describe("App", () => {
 
     // Back in the library, the added songs are there.
     await store.chooseSmart("all");
-    await waitFor(() => grid().getByText("Night Drive"));
-    expect(store.entries.find((e) => e.row.title === "Night Drive")?.id).toBeTruthy();
+    await waitFor(() => grid().getByText("Bird in a Cage"));
+    expect(store.entries.find((e) => e.row.title === "Bird in a Cage")?.id).toBeTruthy();
+  });
+
+  it("while the NAS isn't mounted the Inbox shows its last look, unavailable, and comes back when it is", async () => {
+    const store = await open();
+    const backend = store.backend as ReturnType<typeof mockBackend>;
+    await store.chooseSmart("inbox");
+    await waitFor(() => expect(store.entries.every((e) => !e.busy && e.applied)).toBe(true));
+
+    backend.inboxAvailable = false;
+    backend.inboxChanged();
+    await waitFor(() => expect(store.inboxAvailable).toBe(false));
+    expect(store.entries).toHaveLength(3);
+    expect(store.entries.every((e) => e.error === "the NAS isn't mounted" && e.path === "")).toBe(true);
+    expect(screen.getByRole("toolbar", { name: "Inbox" }).textContent).toContain("the NAS isn't mounted");
+    expect((screen.getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Add all 3" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Mounted again, and seen as soon as the window comes forward.
+    backend.inboxAvailable = true;
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(store.inboxAvailable).toBe(true));
+    expect(store.entries.every((e) => !e.error && e.path)).toBe(true);
+  });
+
+  it("Settings says how Music's DJ Library stands, and the first backfill waits for a yes", async () => {
+    const store = await open();
+    const backend = store.backend as ReturnType<typeof mockBackend>;
+    store.openSheet("settings");
+    await screen.findByText("3 songs to add when Music has the DJ Library open");
+    backend.musicTell({ state: "approve", pending: 3, added: 0, note: "Music's DJ Library is missing 3 songs from your library folder" });
+    fireEvent.click(await screen.findByRole("button", { name: "Add all 3" }));
+    await screen.findByText("Music's DJ Library has every song in your library folder");
+    backend.musicTell({ state: "copying", pending: 2, added: 1, note: "Music is copying files into its own folder" });
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(store.music?.state).toBe("adding"));
   });
 
   it("hides and shows the sidebar from the toolbar and with Control-Command-S, and remembers it", async () => {

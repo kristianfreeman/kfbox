@@ -10,6 +10,7 @@ import type {
   ImportReport,
   Inbox,
   InboxSettings,
+  MusicStatus,
   LibraryChange,
   Listing,
   PlayerTick,
@@ -75,10 +76,17 @@ export interface Backend {
   inbox(): Promise<Inbox>;
   /** Analyses an Inbox song, keeping what adding it will need. */
   analyseInbox(path: string): Promise<Analysis>;
-  /** Copies (or moves) Inbox songs into the library folder, by artist, and imports them, analysed and cued. */
+  /** Copies Inbox songs into the library folder as `<Artist>/<Artist> - <Title>`, and imports the copies, analysed and cued. */
   addFromInbox(paths: string[]): Promise<ImportReport>;
-  /** Calls back when songs come, go or change in the Inbox folder. */
+  /** Calls back when songs come, go or change in the Inbox folder, or it's mounted or unmounted. */
   onInboxChanged(listener: () => void): void;
+  /** How Music's DJ library stands against the library folder, without asking Music. */
+  musicStatus(): Promise<MusicStatus>;
+  /** Goes ahead with the first backfill of Music's DJ library. */
+  musicApprove(): Promise<MusicStatus>;
+  /** Goes on adding to Music once it no longer copies files into its folder. */
+  musicResume(): Promise<MusicStatus>;
+  onMusicStatus(listener: (status: MusicStatus) => void): void;
   /** Points missing tracks at files of the same name in a folder. */
   relocateMissing(folder: string): Promise<Saved>;
   setRating(ids: string[], stars: number): Promise<Saved>;

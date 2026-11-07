@@ -42,9 +42,9 @@ export function SettingsSheet({ store }: { store: Store }) {
       </p>
       <h3>Inbox</h3>
       <p className="faint">
-        A folder kfbox looks through, and the folders in it, for songs your library doesn't have, such as downloads. They show under Inbox,
-        with their cues, to hear and add. Adding puts the file in your library folder, under its artist, and imports it there, so clearing
-        out the Inbox never loses a track.
+        A folder kfbox looks through, and the folders in it, for songs your library doesn't have: djq's candidates on the NAS. They show
+        under Inbox with djq's fit and the rules' cues, to hear and add. Adding copies the file, untouched, into your library folder as
+        Artist/Artist - Title and imports the copy; the original is never changed, so clearing out the NAS never loses a track.
       </p>
       <div className="field folder-field">
         <span>Inbox folder</span>
@@ -65,16 +65,22 @@ export function SettingsSheet({ store }: { store: Store }) {
         </span>
         <button onClick={() => void store.pickLibraryFolder()}>Choose…</button>
       </div>
-      <div className="field folder-field">
-        <span>When adding</span>
-        <div className="segmented" role="group" aria-label="When adding">
-          {(["copy", "move"] as const).map((mode) => (
-            <button key={mode} aria-pressed={store.inboxSettings?.mode === mode} onClick={() => void store.setInboxSettings({ mode })}>
-              {mode === "copy" ? "Copy the file" : "Move the file"}
-            </button>
-          ))}
+      <h3>Music</h3>
+      <p className="faint">
+        Songs in your library folder are added to Music's DJ Library, where they are, whenever Music is open with that library. kfbox never
+        changes Music's settings and never touches another library.
+      </p>
+      {store.music && (
+        <div className="field music-field">
+          <span className={store.music.state === "copying" || store.music.state === "suspect" ? "warn-text" : "faint"}>
+            {store.music.note}
+          </span>
+          {store.music.state === "approve" && (
+            <button onClick={() => void store.musicApprove()}>Add {store.music.pending === 1 ? "it" : `all ${store.music.pending}`}</button>
+          )}
+          {store.music.state === "copying" && <button onClick={() => void store.musicResume()}>Resume</button>}
         </div>
-      </div>
+      )}
       <h3>Assistant</h3>
       <p className="faint">⌘K and the rules wizard use Claude through Anthropic's API.</p>
       <label className="field">

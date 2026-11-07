@@ -11,6 +11,7 @@ pub mod inbox;
 pub mod learning;
 pub mod library;
 pub mod master;
+pub mod music;
 pub mod rekordbox;
 pub mod rules;
 pub mod safe;

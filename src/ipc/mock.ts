@@ -14,6 +14,7 @@ import type {
   ImportReport,
   InboxFile,
   InboxSettings,
+  MusicStatus,
   LibraryChange,
   Listing,
   PlayerTick,
@@ -204,6 +205,12 @@ export interface MockBackend extends Backend {
   autoCue(event: AutoCueEvent): void;
   /** Tracks whose files have gone, by ID, for tests. */
   missing: Set<string>;
+  /** Whether the Inbox's folder can be read, as the NAS being mounted or not. */
+  inboxAvailable: boolean;
+  /** Says the Inbox folder changed, as the app's watcher would. */
+  inboxChanged(): void;
+  /** Sends Music's status, as the app's look at Music would. */
+  musicTell(status: MusicStatus): void;
 }
 
 const RATE = 44100;
@@ -364,22 +371,20 @@ export function mockBackend(delayMs = 150): MockBackend {
     loaded.set(path, track);
     return summary(track);
   };
-  // The Inbox: no folder until one is chosen, then a few downloads, one of them likely a library track already.
-  let inboxSettings: InboxSettings = { folder: null, library: "/Users/me/Music/DJ", mode: "copy" };
-  const inboxSongs: [string, string][] = [
-    ["/Downloads/Promos/Night Drive.mp3", "Promo Artist"],
-    ["/Downloads/Promos/Deep Room.wav", ""],
-    ["/Downloads/Old/Glasshouse.flac", "Placeholder"],
+  // The Inbox: djq's candidates on the NAS, with their release files' fit and score.
+  let inboxSettings: InboxSettings = { folder: "/Volumes/media/dj/incoming-candidates", library: "/Users/me/Music/DJ" };
+  const inboxSongs: [string, string, string, number, string][] = [
+    ["Kameliia/Bird in a Cage/01 Kameliia - Bird in a Cage.mp3", "Kameliia", "Bird in a Cage", 0.86, "peak"],
+    ["Klint/Dobermann EP/02 Klint - Dobermann.mp3", "Klint", "Dobermann (Original Mix)", 0.71, "warm-up"],
+    ["Rene Wise/Lurker/01 Rene Wise - Lizard Lurker.mp3", "Rene Wise", "Lizard Lurker", 0.64, "closing"],
   ];
   const inboxListeners: (() => void)[] = [];
-  const inboxFile = ([path, artist]: [string, string]): InboxFile => {
-    const title = (path.split("/").pop() ?? path).replace(/\.[^.]+$/, "");
-    const like = songs.findIndex(([known, by]) => known === title && by === artist);
-    return {
-      row: { ...asRow([title, artist, 0], 0, []), id: "", path, key: "", added: "", genre: "" },
-      likely: like >= 0 ? rowsOf([String(like + 1)])[0]! : null,
-    };
-  };
+  const inboxFile = ([path, artist, title, score, fit]: (typeof inboxSongs)[number]): InboxFile => ({
+    row: { ...asRow([title, artist, 0], 0, []), id: "", path: `${inboxSettings.folder}/${path}`, key: "", added: "", genre: "" },
+    djq: { fit, score, features: ["energy 0.8", "groove 0.7"], release: path.split("/")[1] ?? "", label: "", isrc: "" },
+  });
+  let music: MusicStatus = { state: "waiting", pending: 3, added: 0, note: "3 songs to add when Music has the DJ Library open" };
+  const musicListeners: ((status: MusicStatus) => void)[] = [];
   const backend: MockBackend = {
     rekordboxOpen: false,
     asked: [],
@@ -633,6 +638,7 @@ export function mockBackend(delayMs = 150): MockBackend {
       }
       return report;
     },
+    inboxAvailable: true,
     inboxSettings: async () => inboxSettings,
     setInboxSettings: async (next) => {
       inboxSettings = { ...next };
@@ -640,43 +646,60 @@ export function mockBackend(delayMs = 150): MockBackend {
     },
     inbox: async () => {
       await wait();
-      if (!inboxSettings.folder) return { folder: null, files: [], held: 0 };
-      return { folder: inboxSettings.folder, files: inboxSongs.map(inboxFile), held: 2 };
+      if (!inboxSettings.folder) return { folder: null, available: false, files: [], held: 0 };
+      return { folder: inboxSettings.folder, available: backend.inboxAvailable, files: inboxSongs.map(inboxFile), held: 2 };
     },
     analyseInbox: async (path) => {
-      const song = inboxSongs.find(([p]) => p === path);
+      const song = inboxSongs.find((s) => inboxFile(s).row.path === path);
       const analysis = await analyse(path);
-      return song ? { ...analysis, title: inboxFile(song).row.title, artist: song[1] } : analysis;
+      return song ? { ...analysis, title: song[2], artist: song[1] } : analysis;
     },
     addFromInbox: async (paths) => {
       refuseIfOpen();
       const report: ImportReport = { imported: [], already: [], duplicates: [], problems: [], commits: [] };
       const before = snapshot();
       for (const path of paths) {
-        const at = inboxSongs.findIndex(([p]) => p === path);
+        const at = inboxSongs.findIndex((s) => inboxFile(s).row.path === path);
         if (at < 0) continue;
         const [song] = inboxSongs.splice(at, 1);
-        const file = inboxFile(song!);
-        songs.push([file.row.title, file.row.artist, 128]);
+        songs.push([song![2], song![1], 128]);
         const id = String(songs.length);
         library.set(id, [
           { id: `n${nextCue++}`, hot: 0, start_secs: 0, end_secs: null, color: [0, 255, 0], name: "start", existing: true },
         ]);
         report.imported.push(rowsOf([id])[0]!);
-        if (file.likely) report.duplicates.push({ path, of: file.likely, kind: "likely" });
       }
       const count = report.imported.length;
       if (count) {
-        const verb = inboxSettings.mode === "move" ? "moved" : "copied";
         const tracks = count === 1 ? "1 track" : `${count} tracks`;
         report.commits.push(
-          commit(`Add ${tracks} from the Inbox, ${verb} to ~/Music/DJ (undoing keeps the files)`, "action", before).commit ?? "",
+          commit(`Add ${tracks} from the Inbox, copied to ~/Music/DJ (undoing keeps the files)`, "action", before).commit ?? "",
         );
         report.commits.push(commit(`Apply rules to ${tracks}`, "action", before).commit ?? "");
       }
       return report;
     },
     onInboxChanged: (listener) => inboxListeners.push(listener),
+    inboxChanged: () => inboxListeners.forEach((listener) => listener()),
+    musicStatus: async () => music,
+    musicApprove: async () => {
+      music = {
+        state: "current",
+        pending: 0,
+        added: music.added + music.pending,
+        note: "Music's DJ Library has every song in your library folder",
+      };
+      return music;
+    },
+    musicResume: async () => {
+      music = { ...music, state: "adding" };
+      return music;
+    },
+    onMusicStatus: (listener) => musicListeners.push(listener),
+    musicTell: (status) => {
+      music = status;
+      musicListeners.forEach((listener) => listener(status));
+    },
     relocateMissing: async () => {
       refuseIfOpen();
       const found = [...missing];

@@ -15,6 +15,7 @@ import type {
   Inbox,
   InboxSettings,
   LibraryChange,
+  MusicStatus,
   Listing,
   PlayerTick,
   QuickResult,
@@ -71,6 +72,12 @@ export const tauriBackend: Backend = {
   addFromInbox: (paths) => invoke<ImportReport>("add_from_inbox", { paths }),
   onInboxChanged: (listener) => {
     void listen("inbox-changed", () => listener());
+  },
+  musicStatus: () => invoke<MusicStatus>("music_status"),
+  musicApprove: () => invoke<MusicStatus>("music_approve"),
+  musicResume: () => invoke<MusicStatus>("music_resume"),
+  onMusicStatus: (listener) => {
+    void listen<MusicStatus>("music-status", (event) => listener(event.payload));
   },
   relocateMissing: (folder) => invoke<Saved>("relocate_missing", { folder }),
   setRating: (ids, stars) => invoke<Saved>("set_rating", { ids, stars }),
