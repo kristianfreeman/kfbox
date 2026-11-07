@@ -618,7 +618,8 @@ export function Deck({ store }: { store: Store }) {
     );
   }
   const track = shownTrack;
-  const cues = (entry.applied?.cues ?? []).filter((c) => c.existing).sort((a, b) => a.start_secs - b.start_secs);
+  // A library track's own cues; for an Inbox song, which has none yet, the cues the rules would give it.
+  const cues = (entry.applied?.cues ?? []).filter((c) => c.existing || entry.inbox).sort((a, b) => a.start_secs - b.start_secs);
   const adds = (entry.applied?.cues.length ?? 0) - cues.length;
   const facts = [
     entry.row.artist,

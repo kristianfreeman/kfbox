@@ -373,24 +373,33 @@ fn percentile(values: impl Iterator<Item = f32>, p: f32) -> f32 {
     sorted.get(index).copied().unwrap_or(0.0)
 }
 
-fn read_tags(path: &Path) -> Tags {
+/// A file's tags, and its length from its header, without decoding it: 0
+/// when the header doesn't say.
+#[must_use]
+pub fn read_file_tags(path: &Path) -> (Tags, f64) {
     use lofty::prelude::*;
 
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let Ok(file) = lofty::read_from_path(path) else {
-        return Tags { title: stem, ..Tags::default() };
+        return (Tags { title: stem, ..Tags::default() }, 0.0);
     };
+    let secs = file.properties().duration().as_secs_f64();
     let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) else {
-        return Tags { title: stem, ..Tags::default() };
+        return (Tags { title: stem, ..Tags::default() }, secs);
     };
     let text = |value: Option<std::borrow::Cow<'_, str>>| value.map(std::borrow::Cow::into_owned).unwrap_or_default();
     let title = text(tag.title());
-    Tags {
+    let tags = Tags {
         title: if title.is_empty() { stem } else { title },
         artist: text(tag.artist()),
         album: text(tag.album()),
         genre: text(tag.genre()),
-    }
+    };
+    (tags, secs)
+}
+
+fn read_tags(path: &Path) -> Tags {
+    read_file_tags(path).0
 }
 
 #[cfg(test)]

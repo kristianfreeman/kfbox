@@ -5,6 +5,7 @@ import {
   Clock,
   FileQuestionMark,
   Folder,
+  Inbox,
   ListFilter,
   ListMusic,
   Music,
@@ -53,6 +54,18 @@ export function Sidebar({ store, away = false }: { store: Store; away?: boolean 
           <span className="count">{store.counts[id]}</span>
         </button>
       ))}
+      {store.inboxOn && (
+        <button
+          className="source"
+          aria-current={onTracks && store.inboxShown}
+          title={store.inboxSettings?.folder ?? undefined}
+          onClick={() => void store.chooseSmart("inbox")}
+        >
+          <Inbox {...ICON} />
+          <span className="name">{SMART_LABELS.inbox}</span>
+          <span className="count">{store.counts.inbox}</span>
+        </button>
+      )}
       {store.playlists.length > 0 && <h2>Playlists</h2>}
       {store.playlists
         .filter((playlist) => !hidden(playlist, store.collapsed))

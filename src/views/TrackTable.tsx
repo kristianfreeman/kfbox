@@ -171,6 +171,17 @@ export function TrackTable({ store }: { store: Store }) {
     else if (top + ROW_HEIGHT > element.scrollTop + height) element.scrollTop = top + ROW_HEIGHT - height;
   }, [revealed]);
 
+  if (store.entries.length === 0 && store.inboxShown) {
+    return (
+      <section className="tracks empty" aria-label="Tracks">
+        <p>
+          Nothing new in the Inbox.
+          {store.inboxHeld > 0 && ` Its ${store.inboxHeld === 1 ? "one song is" : `${store.inboxHeld} songs are`} in the library already.`}
+        </p>
+      </section>
+    );
+  }
+
   if (store.entries.length === 0) {
     return (
       <section className="tracks empty" aria-label="Tracks">
@@ -185,7 +196,16 @@ export function TrackTable({ store }: { store: Store }) {
     const { row } = entry;
     switch (id) {
       case "title":
-        return row.title;
+        return entry.likely ? (
+          <>
+            {row.title}
+            <span className="likely" title={`Likely in the library already: ${entry.likely.artist} – ${entry.likely.title}`}>
+              In library?
+            </span>
+          </>
+        ) : (
+          row.title
+        );
       case "artist":
         return row.artist;
       case "bpm":

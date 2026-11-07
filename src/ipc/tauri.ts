@@ -12,6 +12,8 @@ import type {
   Drive,
   HistoryEntry,
   ImportReport,
+  Inbox,
+  InboxSettings,
   LibraryChange,
   Listing,
   PlayerTick,
@@ -62,6 +64,14 @@ export const tauriBackend: Backend = {
   saveCues: (summary, edits) => invoke<Saved>("save_cues", { summary, edits }),
   writeRuleCues: (ids, rules) => invoke<Saved>("write_rule_cues", { ids, rules }),
   importFiles: (paths) => invoke<ImportReport>("import_files", { paths }),
+  inboxSettings: () => invoke<InboxSettings>("inbox_settings"),
+  setInboxSettings: (settings) => invoke<InboxSettings>("set_inbox_settings", { settings }),
+  inbox: () => invoke<Inbox>("inbox"),
+  analyseInbox: (path) => invoke<Analysis>("analyse_inbox", { path }),
+  addFromInbox: (paths) => invoke<ImportReport>("add_from_inbox", { paths }),
+  onInboxChanged: (listener) => {
+    void listen("inbox-changed", () => listener());
+  },
   relocateMissing: (folder) => invoke<Saved>("relocate_missing", { folder }),
   setRating: (ids, stars) => invoke<Saved>("set_rating", { ids, stars }),
   setMyTags: (ids, tags, mode) => invoke<Saved>("set_my_tags", { ids, tags, mode }),

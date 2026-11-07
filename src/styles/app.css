@@ -2106,3 +2106,69 @@ button.loop[aria-pressed="true"] {
   padding: 0 var(--space-4);
   border-radius: var(--radius);
 }
+
+/* ---- the Inbox ---- */
+
+/* Over the table: what the Inbox holds, and adding from it. */
+.inbox-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--hairline);
+  color: var(--muted);
+}
+
+.inbox-bar .inbox-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.inbox-bar strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.inbox-bar .btn:hover:not(:disabled, .quiet-accent) {
+  background: var(--raised);
+}
+
+/* An Inbox song the library likely has already, in another file. */
+.likely {
+  margin-left: var(--space-2);
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+  color: var(--warn);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.folder-field .path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sheet .folder-field .segmented {
+  flex: 1;
+  padding: 0;
+}
+
+.sheet .folder-field .segmented button {
+  height: 26px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.sheet .folder-field .segmented button[aria-pressed="true"] {
+  font-weight: 500;
+}

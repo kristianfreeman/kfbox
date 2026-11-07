@@ -12,6 +12,7 @@ import type {
   GridEdit,
   HistoryEntry,
   ImportReport,
+  InboxSettings,
   LibraryChange,
   Listing,
   PlaylistItem,
@@ -48,6 +49,10 @@ export interface Entry {
   applied?: Applied;
   error?: string;
   busy?: boolean;
+  /** A song in the Inbox, not in the library. */
+  inbox?: boolean;
+  /** For an Inbox song, the library's track it's likely the same as. */
+  likely?: TrackRow;
 }
 
 /** What the main area shows: the track table, the rules, or the history. */
@@ -57,7 +62,7 @@ export type View = "tracks" | "rules" | "history";
 /** The dialogs over the window. */
 export type Sheet = "settings" | "wizard" | "import" | "usb";
 
-export type Smart = "all" | "recent" | "nocues" | "early" | "missing";
+export type Smart = "all" | "recent" | "nocues" | "early" | "missing" | "inbox";
 
 /** The library's own lists, as the sidebar names them. */
 export const SMART_LABELS: Record<Smart, string> = {
@@ -66,6 +71,7 @@ export const SMART_LABELS: Record<Smart, string> = {
   nocues: "No cues",
   early: "Early drops",
   missing: "Missing files",
+  inbox: "Inbox",
 };
 
 /** How far back "Recently added" looks. */
@@ -224,7 +230,11 @@ export class Store {
   /** Which of the library's own lists is chosen, when no playlist is. */
   smart: Smart = "all";
   /** How many tracks each of the library's own lists holds. */
-  counts = { all: 0, recent: 0, nocues: 0, early: 0, missing: 0 };
+  counts = { all: 0, recent: 0, nocues: 0, early: 0, missing: 0, inbox: 0 };
+  /** The Inbox's folder, where added songs go, and how; null until read. */
+  inboxSettings: InboxSettings | null = null;
+  /** Songs in the Inbox folder the library already has, which it doesn't show. */
+  inboxHeld = 0;
   /** Which sheet is open over the window, if any. */
   sheet: Sheet | null = null;
   /** The last write landed, and nothing has happened since. */
@@ -317,6 +327,8 @@ export class Store {
     this.backend.onMenu((id) => void this.menu(id));
     this.backend.onLibraryChanged((change) => void this.libraryChanged(change));
     this.backend.onAutoCue((event) => void this.autoCueEvent(event));
+    this.backend.onInboxChanged(() => void this.refreshInbox());
+    this.inboxSettings = await this.backend.inboxSettings().catch(() => null);
     this.autoCue = await this.backend.autoCueEnabled().catch(() => true);
     if (!this.sidebarOpen) void this.backend.sidebarShown(false).catch(() => undefined);
     if (this.metronome) this.sendMetronome();
@@ -463,9 +475,10 @@ export class Store {
   private refreshRows() {
     const words = this.query.toLowerCase().split(/\s+/).filter(Boolean);
     let rows = this.entries;
-    if (this.chosenPath === null) {
+    if (this.chosenPath === null && this.smart !== "inbox") {
       const now = Date.now();
       this.counts = {
+        ...this.counts,
         all: this.entries.length,
         recent: this.entries.filter((e) => isRecent(e.row, now)).length,
         nocues: this.entries.filter((e) => e.row.hot === "").length,
@@ -749,7 +762,11 @@ export class Store {
     if (!entry) return;
     this.changed();
     try {
-      entry.analysis = entry.id ? await this.backend.analyseRekordbox(entry.id) : await this.backend.analyse(entry.path);
+      entry.analysis = entry.id
+        ? await this.backend.analyseRekordbox(entry.id)
+        : entry.inbox
+          ? await this.backend.analyseInbox(entry.path)
+          : await this.backend.analyse(entry.path);
       if (!entry.id) {
         const { title, artist, bpm, key: musicalKey, duration_secs } = entry.analysis;
         entry.row = { ...entry.row, title, artist, bpm, key: musicalKey ?? "", duration_secs };
@@ -767,6 +784,7 @@ export class Store {
 
   /** The early-drop count follows analysis as it goes, and so does that list when it's on screen. */
   private flagsChanged() {
+    if (this.inboxShown) return;
     this.counts = { ...this.counts, early: this.entries.filter(hasEarlyDrop).length };
     if (this.chosenPath === null && this.smart === "early") this.refreshRows();
   }
@@ -781,6 +799,7 @@ export class Store {
       this.libraryOpen = true;
       this.reading = false;
       await this.showPlaylists(listing);
+      void this.refreshInbox();
     } catch (e) {
       this.setStatus(String(e));
     } finally {
@@ -808,14 +827,22 @@ export class Store {
     const kept = playlists.find((p) => !p.folder && p.path === this.chosenPath);
     this.chosenPath = kept?.path ?? null;
     this.changed();
+    // The Inbox isn't the library's: it stays on screen.
+    if (this.inboxShown) return;
     await this.loadPlaylist(kept?.index ?? null);
   }
 
   /** One of the library's own lists: everything, the recently added, or the tracks with no hot cues. */
   async chooseSmart(smart: Smart) {
     this.view = "tracks";
+    if (smart === "inbox") {
+      await this.showInbox();
+      return;
+    }
+    // Leaving the Inbox, the library's tracks are read again.
+    const fromInbox = this.inboxShown;
     this.smart = smart;
-    if (this.chosenPath !== null) {
+    if (this.chosenPath !== null || fromInbox) {
       await this.choose(null, smart);
       return;
     }
@@ -864,6 +891,143 @@ export class Store {
     }
   }
 
+  // ---- the Inbox ---------------------------------------------------------
+
+  /** The Inbox is the list on screen. */
+  get inboxShown(): boolean {
+    return this.chosenPath === null && this.smart === "inbox";
+  }
+
+  /** The sidebar offers the Inbox once it has a folder, while rekordbox's library is open, which is where songs go. */
+  get inboxOn(): boolean {
+    return this.libraryOpen && Boolean(this.inboxSettings?.folder);
+  }
+
+  /** Shows the Inbox: its songs at once, then their BPM, key and the rules' cues as each is analysed. */
+  private async showInbox() {
+    this.generation += 1;
+    const mine = this.generation;
+    this.view = "tracks";
+    this.smart = "inbox";
+    this.chosenPath = null;
+    this.changed();
+    // As for a playlist: the analysis under way finishes first, and the queued ones skip themselves.
+    await this.queue;
+    if (mine !== this.generation) return;
+    this.entries = [];
+    this.detail = null;
+    this.selected = null;
+    await this.refreshInbox();
+  }
+
+  /** Reads the Inbox again: its count, and its list when it's on screen, keeping what's analysed already. */
+  async refreshInbox() {
+    if (!this.inboxOn) {
+      this.counts = { ...this.counts, inbox: 0 };
+      if (this.inboxShown) {
+        this.entries = [];
+        this.refreshRows();
+      }
+      this.changed();
+      return;
+    }
+    const mine = this.generation;
+    let inbox;
+    try {
+      inbox = await this.backend.inbox();
+    } catch (e) {
+      this.setStatus(String(e));
+      return;
+    }
+    this.counts = { ...this.counts, inbox: inbox.files.length };
+    this.inboxHeld = inbox.held;
+    if (this.inboxShown && mine === this.generation) {
+      const known = new Map(this.entries.map((e) => [e.key, e]));
+      const fresh: string[] = [];
+      this.entries = inbox.files.map(({ row, likely }) => {
+        const kept = known.get(row.path);
+        if (kept) {
+          kept.likely = likely ?? undefined;
+          return kept;
+        }
+        fresh.push(row.path);
+        return { key: row.path, path: row.path, row, inbox: true, likely: likely ?? undefined, busy: true };
+      });
+      this.refreshRows();
+      this.queueAnalysis(fresh);
+    }
+    this.changed();
+  }
+
+  /** Changes the Inbox's settings, keeping the rest, and reads it again. */
+  async setInboxSettings(change: Partial<InboxSettings>) {
+    const current = this.inboxSettings ?? (await this.backend.inboxSettings());
+    try {
+      this.inboxSettings = await this.backend.setInboxSettings({ ...current, ...change });
+    } catch (e) {
+      this.setStatus(String(e));
+      return;
+    }
+    this.changed();
+    if (!this.inboxSettings.folder && this.inboxShown) await this.chooseSmart("all");
+    else await this.refreshInbox();
+  }
+
+  /** Asks for the folder the Inbox looks through. */
+  async pickInboxFolder() {
+    const folder = await this.backend.pickFolder();
+    if (folder) await this.setInboxSettings({ folder });
+  }
+
+  /** Asks for the folder added songs go to. */
+  async pickLibraryFolder() {
+    const library = await this.backend.pickFolder();
+    if (library) await this.setInboxSettings({ library });
+  }
+
+  /** Adds Inbox songs to the library: their files copied (or moved) into the library folder, then imported, analysed and cued. */
+  async addFromInbox(entries: Entry[]) {
+    const paths = entries.filter((e) => e.inbox).map((e) => e.path);
+    if (this.saving || paths.length === 0) return;
+    this.saving = true;
+    this.justSaved = false;
+    this.writeError = "";
+    this.importing = paths.length === 1 ? (entries[0]?.row.title ?? fileName(paths[0]!)) : `${paths.length} songs`;
+    this.changed();
+    try {
+      const report = await this.backend.addFromInbox(paths);
+      this.importReport = report;
+      this.setStatus(importSummary(report).replace(/^Imported/, "Added"));
+      if (report.duplicates.length || report.problems.length) this.sheet = "import";
+      this.justSaved = report.commits.length > 0;
+      // The library's counts and playlists, while the Inbox stays on screen.
+      const listing = await this.backend.openLibrary();
+      this.total = listing.total;
+      this.playlists = listing.playlists;
+      this.counts = { ...this.counts, all: this.counts.all + report.imported.length, recent: this.counts.recent + report.imported.length };
+      await this.refreshInbox();
+      if (this.view === "history") await this.loadHistory();
+    } catch (e) {
+      this.writeError = String(e);
+    } finally {
+      this.saving = false;
+      this.importing = null;
+      this.changed();
+      this.stickMayBeBehind();
+    }
+  }
+
+  /** Adds the selected Inbox song. */
+  addSelectedFromInbox() {
+    const entry = this.current;
+    return entry ? this.addFromInbox([entry]) : Promise.resolve();
+  }
+
+  /** Adds every Inbox song on screen: all of them, or those a search shows. */
+  addAllFromInbox() {
+    return this.addFromInbox(this.rows);
+  }
+
   // ---- writing -----------------------------------------------------------
 
   /** Runs a write, then brings the tracks it changed up to date. */
@@ -876,7 +1040,11 @@ export class Store {
     try {
       const saved = await action();
       this.justSaved = saved.commit !== null;
-      if (saved.commit) this.stickMayBeBehind();
+      if (saved.commit) {
+        this.stickMayBeBehind();
+        // An undo can bring Inbox songs back, a redo take them away.
+        void this.refreshInbox();
+      }
       await this.refreshChanged(saved.changed);
       if (this.view === "history") await this.loadHistory();
       return saved;
@@ -926,6 +1094,7 @@ export class Store {
     this.setStatus(`The library changed outside kfbox: ${count} ${count === 1 ? "track" : "tracks"} updated`);
     if (reshaped) await this.showPlaylists(listing);
     else await this.refreshChanged(changed);
+    void this.refreshInbox();
     if (this.view === "history") await this.loadHistory();
     this.changed();
   }

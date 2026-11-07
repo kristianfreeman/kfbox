@@ -7,6 +7,7 @@
 pub mod autocue;
 pub mod cache;
 pub mod import;
+pub mod inbox;
 pub mod learning;
 pub mod library;
 pub mod master;

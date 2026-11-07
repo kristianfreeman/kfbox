@@ -40,6 +40,41 @@ export function SettingsSheet({ store }: { store: Store }) {
         When kfbox opens, and when songs come in, it puts your rules' cues on every track with an empty slot, as one change in History you
         can undo. It never moves a cue that's there, and a cue you delete or undo stays gone. While rekordbox is open, it waits.
       </p>
+      <h3>Inbox</h3>
+      <p className="faint">
+        A folder kfbox looks through, and the folders in it, for songs your library doesn't have, such as downloads. They show under Inbox,
+        with their cues, to hear and add. Adding puts the file in your library folder, under its artist, and imports it there, so clearing
+        out the Inbox never loses a track.
+      </p>
+      <div className="field folder-field">
+        <span>Inbox folder</span>
+        <span className="path" title={store.inboxSettings?.folder ?? undefined}>
+          {store.inboxSettings?.folder ?? "None"}
+        </span>
+        <button onClick={() => void store.pickInboxFolder()}>Choose…</button>
+        {store.inboxSettings?.folder && (
+          <button className="link" onClick={() => void store.setInboxSettings({ folder: null })}>
+            Stop
+          </button>
+        )}
+      </div>
+      <div className="field folder-field">
+        <span>Library folder</span>
+        <span className="path" title={store.inboxSettings?.library}>
+          {store.inboxSettings?.library ?? ""}
+        </span>
+        <button onClick={() => void store.pickLibraryFolder()}>Choose…</button>
+      </div>
+      <div className="field folder-field">
+        <span>When adding</span>
+        <div className="segmented" role="group" aria-label="When adding">
+          {(["copy", "move"] as const).map((mode) => (
+            <button key={mode} aria-pressed={store.inboxSettings?.mode === mode} onClick={() => void store.setInboxSettings({ mode })}>
+              {mode === "copy" ? "Copy the file" : "Move the file"}
+            </button>
+          ))}
+        </div>
+      </div>
       <h3>Assistant</h3>
       <p className="faint">⌘K and the rules wizard use Claude through Anthropic's API.</p>
       <label className="field">

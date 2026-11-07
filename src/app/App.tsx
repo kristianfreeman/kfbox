@@ -2,6 +2,7 @@ import { ChevronDown, PanelLeft, Search, Usb } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { HistoryView } from "../views/HistoryView";
+import { InboxBar } from "../views/InboxBar";
 import { Deck } from "../views/Deck";
 import { Palette } from "../views/Palette";
 import { RulesView } from "../views/RulesView";
@@ -316,6 +317,7 @@ export function App({ store: source }: { store: Store }) {
         {store.view === "history" && <HistoryView store={store} />}
         {store.view === "tracks" && (
           <>
+            {store.inboxShown && <InboxBar store={store} />}
             <TrackTable store={store} />
             <Deck store={store} />
           </>

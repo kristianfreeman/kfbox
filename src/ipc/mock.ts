@@ -12,6 +12,8 @@ import type {
   CueEdit,
   HistoryEntry,
   ImportReport,
+  InboxFile,
+  InboxSettings,
   LibraryChange,
   Listing,
   PlayerTick,
@@ -362,6 +364,22 @@ export function mockBackend(delayMs = 150): MockBackend {
     loaded.set(path, track);
     return summary(track);
   };
+  // The Inbox: no folder until one is chosen, then a few downloads, one of them likely a library track already.
+  let inboxSettings: InboxSettings = { folder: null, library: "/Users/me/Music/DJ", mode: "copy" };
+  const inboxSongs: [string, string][] = [
+    ["/Downloads/Promos/Night Drive.mp3", "Promo Artist"],
+    ["/Downloads/Promos/Deep Room.wav", ""],
+    ["/Downloads/Old/Glasshouse.flac", "Placeholder"],
+  ];
+  const inboxListeners: (() => void)[] = [];
+  const inboxFile = ([path, artist]: [string, string]): InboxFile => {
+    const title = (path.split("/").pop() ?? path).replace(/\.[^.]+$/, "");
+    const like = songs.findIndex(([known, by]) => known === title && by === artist);
+    return {
+      row: { ...asRow([title, artist, 0], 0, []), id: "", path, key: "", added: "", genre: "" },
+      likely: like >= 0 ? rowsOf([String(like + 1)])[0]! : null,
+    };
+  };
   const backend: MockBackend = {
     rekordboxOpen: false,
     asked: [],
@@ -615,6 +633,50 @@ export function mockBackend(delayMs = 150): MockBackend {
       }
       return report;
     },
+    inboxSettings: async () => inboxSettings,
+    setInboxSettings: async (next) => {
+      inboxSettings = { ...next };
+      return inboxSettings;
+    },
+    inbox: async () => {
+      await wait();
+      if (!inboxSettings.folder) return { folder: null, files: [], held: 0 };
+      return { folder: inboxSettings.folder, files: inboxSongs.map(inboxFile), held: 2 };
+    },
+    analyseInbox: async (path) => {
+      const song = inboxSongs.find(([p]) => p === path);
+      const analysis = await analyse(path);
+      return song ? { ...analysis, title: inboxFile(song).row.title, artist: song[1] } : analysis;
+    },
+    addFromInbox: async (paths) => {
+      refuseIfOpen();
+      const report: ImportReport = { imported: [], already: [], duplicates: [], problems: [], commits: [] };
+      const before = snapshot();
+      for (const path of paths) {
+        const at = inboxSongs.findIndex(([p]) => p === path);
+        if (at < 0) continue;
+        const [song] = inboxSongs.splice(at, 1);
+        const file = inboxFile(song!);
+        songs.push([file.row.title, file.row.artist, 128]);
+        const id = String(songs.length);
+        library.set(id, [
+          { id: `n${nextCue++}`, hot: 0, start_secs: 0, end_secs: null, color: [0, 255, 0], name: "start", existing: true },
+        ]);
+        report.imported.push(rowsOf([id])[0]!);
+        if (file.likely) report.duplicates.push({ path, of: file.likely, kind: "likely" });
+      }
+      const count = report.imported.length;
+      if (count) {
+        const verb = inboxSettings.mode === "move" ? "moved" : "copied";
+        const tracks = count === 1 ? "1 track" : `${count} tracks`;
+        report.commits.push(
+          commit(`Add ${tracks} from the Inbox, ${verb} to ~/Music/DJ (undoing keeps the files)`, "action", before).commit ?? "",
+        );
+        report.commits.push(commit(`Apply rules to ${tracks}`, "action", before).commit ?? "");
+      }
+      return report;
+    },
+    onInboxChanged: (listener) => inboxListeners.push(listener),
     relocateMissing: async () => {
       refuseIfOpen();
       const found = [...missing];

@@ -4,7 +4,9 @@
 //! An import is two changes in the history: `Import N tracks`, which adds the
 //! rows and their analysis files (grid, waveforms, BPM and key), then
 //! `Apply rules to N tracks` with the cues. Each undoes on its own. Files stay
-//! where they are; nothing is copied or moved.
+//! where they are; nothing is copied or moved (the Inbox, in `inbox`, copies
+//! first and then imports the copies). An analysis already in `kfbox.db`, such
+//! as the Inbox's, isn't made again.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
@@ -13,13 +15,13 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::cache;
 use crate::safe::Op;
 use crate::session::{CommandError, CommandResult, Origin, Saved, Session, TrackRow};
-use crate::track::Track;
 
 /// How deep and how wide a dropped folder is searched.
-const FOLDER_DEPTH: usize = 8;
-const FOLDER_ENTRIES: usize = 50_000;
+pub(crate) const FOLDER_DEPTH: usize = 8;
+pub(crate) const FOLDER_ENTRIES: usize = 50_000;
 
 /// Bytes from each end of a file that identify its audio.
 const FINGERPRINT_BYTES: u64 = 256 * 1024;
@@ -83,7 +85,7 @@ pub fn audio_files(paths: &[PathBuf]) -> Vec<PathBuf> {
 
 /// The file's size and a hash of its two ends: equal for a copy of the same
 /// file, whatever it's called.
-fn fingerprint(path: &Path) -> Option<(u64, Vec<u8>)> {
+pub(crate) fn fingerprint(path: &Path) -> Option<(u64, Vec<u8>)> {
     let mut file = std::fs::File::open(path).ok()?;
     let size = file.metadata().ok()?.len();
     let mut hash = Sha256::new();
@@ -98,7 +100,7 @@ fn fingerprint(path: &Path) -> Option<(u64, Vec<u8>)> {
 }
 
 /// Artist, title and length to the nearest two seconds, for a likely duplicate.
-fn identity(artist: &str, title: &str, secs: f64) -> Option<(String, String, i64)> {
+pub(crate) fn identity(artist: &str, title: &str, secs: f64) -> Option<(String, String, i64)> {
     let (artist, title) = (artist.trim().to_lowercase(), title.trim().to_lowercase());
     #[allow(clippy::cast_possible_truncation, reason = "a song's length")]
     let rounded = (secs / 2.0).round() as i64;
@@ -110,6 +112,12 @@ impl Session {
     /// they are: analysed, with the rules' cues. Files the library already
     /// holds, by path or as a byte-for-byte copy, are left out.
     pub fn import_files(&self, paths: &[PathBuf]) -> CommandResult<ImportReport> {
+        self.import_titled(paths, |count| if count == 1 { "Import 1 track".to_owned() } else { format!("Import {count} tracks") })
+    }
+
+    /// [`Session::import_files`], with the history's summary for the import
+    /// made by `summary` from the number of tracks.
+    pub(crate) fn import_titled(&self, paths: &[PathBuf], summary: impl Fn(usize) -> String) -> CommandResult<ImportReport> {
         let files = audio_files(paths);
         if files.is_empty() {
             return Err(CommandError::Refused("there are no song files there to import".to_owned()));
@@ -151,8 +159,8 @@ impl Session {
                 report.duplicates.push(Duplicate { path: shown, of: of.clone(), kind: "copy".to_owned() });
                 continue;
             }
-            let analysis = match Track::analyse_for_library(&file) {
-                Ok((track, analysis)) => {
+            let analysis = match cache::analyse_for_library(&self.cache, &file) {
+                Ok((track, analysis, _)) => {
                     if let Some(of) =
                         identity(&track.tags.artist, &track.tags.title, track.duration_secs).and_then(|id| identities.get(&id))
                     {
@@ -171,9 +179,7 @@ impl Session {
         if ops.is_empty() {
             return Ok(report);
         }
-        let count = ops.len();
-        let summary = if count == 1 { "Import 1 track".to_owned() } else { format!("Import {count} tracks") };
-        let saved = self.write(&summary, ops, Origin::Hand)?;
+        let saved = self.write(&summary(ops.len()), ops, Origin::Hand)?;
         report.commits.extend(saved.commit);
         // The cues, as their own change: undoing them keeps the tracks.
         let cued = self.write_rule_cues(&saved.imported, None)?;

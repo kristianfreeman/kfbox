@@ -9,6 +9,7 @@
 
 pub mod assistant;
 pub mod autocue;
+mod inbox;
 mod menu;
 mod perf;
 mod player;
@@ -29,7 +30,7 @@ fn text<T>(result: CommandResult<T>) -> Result<T, String> {
 }
 
 /// Runs slow work off the main thread, with the session.
-async fn blocking<R: Runtime, T: Send + 'static>(
+pub(crate) async fn blocking<R: Runtime, T: Send + 'static>(
     app: AppHandle<R>,
     work: impl FnOnce(&Session) -> CommandResult<T> + Send + 'static,
 ) -> Result<T, String> {
@@ -287,6 +288,11 @@ pub fn commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         save_cues,
         write_rule_cues,
         import_files,
+        inbox::inbox_settings,
+        inbox::set_inbox_settings,
+        inbox::inbox,
+        inbox::analyse_inbox,
+        inbox::add_from_inbox,
         relocate_missing,
         set_rating,
         set_my_tags,
@@ -354,6 +360,7 @@ pub fn run() {
             autocue::start(app.handle().clone());
             perf::start(app.handle());
             watch::start(app.handle().clone());
+            inbox::watch(app.handle().clone());
             Ok(())
         })
         .run(context());

@@ -155,7 +155,7 @@ pub struct Analysis {
 }
 
 impl Analysis {
-    fn of(track: &Track, cached: bool) -> Self {
+    pub(crate) fn of(track: &Track, cached: bool) -> Self {
         Self {
             path: track.path.to_string_lossy().into_owned(),
             title: track.tags.title.clone(),
@@ -366,7 +366,7 @@ enum Who {
 /// The state every command shares.
 pub struct Session {
     dir: PathBuf,
-    cache: Mutex<Cache>,
+    pub(crate) cache: Mutex<Cache>,
     learning: Mutex<Learning>,
     open: Mutex<Option<Open>>,
     /// Tracks analysed for the current list, which an export writes.
@@ -492,7 +492,7 @@ impl Session {
         self.dir.join("settings.json")
     }
 
-    fn settings(&self) -> serde_json::Value {
+    pub(crate) fn settings(&self) -> serde_json::Value {
         std::fs::read(self.settings_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| serde_json::json!({}))
     }
 
@@ -503,8 +503,13 @@ impl Session {
     }
 
     pub fn set_auto_cue(&self, on: bool) -> CommandResult<()> {
+        self.set_setting("auto_cue", serde_json::Value::Bool(on))
+    }
+
+    /// Sets one of `settings.json`'s values, keeping the others.
+    pub(crate) fn set_setting(&self, name: &str, value: serde_json::Value) -> CommandResult<()> {
         let mut settings = self.settings();
-        settings["auto_cue"] = serde_json::Value::Bool(on);
+        settings[name] = value;
         std::fs::write(self.settings_path(), serde_json::to_vec_pretty(&settings).map_err(|e| CommandError::Refused(e.to_string()))?)?;
         Ok(())
     }

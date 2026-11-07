@@ -547,6 +547,54 @@ describe("App", () => {
     expect(document.querySelector(`.rows .row[aria-selected="true"]`)?.textContent).toContain("Tideline");
   });
 
+  it("an Inbox folder chosen in Settings shows its new songs, analysed and cued, to add one or all to the library", async () => {
+    const store = await open();
+    const sidebar = () => within(screen.getByRole("navigation", { name: "Library" }));
+    expect(sidebar().queryByRole("button", { name: /Inbox/ })).toBeNull();
+    const before = store.total ?? 0;
+
+    // Settings: a folder, kept with the library folder and copying by default.
+    store.openSheet("settings");
+    // The first Choose… is the Inbox folder's.
+    fireEvent.click((await screen.findAllByRole("button", { name: "Choose…" }))[0]!);
+    await waitFor(() => expect(store.inboxSettings?.folder).toBe("/elsewhere"));
+    expect(screen.getByRole("button", { name: "Copy the file" }).getAttribute("aria-pressed")).toBe("true");
+    store.openSheet(null);
+
+    await waitFor(() => expect(sidebar().getByRole("button", { name: /Inbox/ }).textContent).toContain("3"));
+    fireEvent.click(sidebar().getByRole("button", { name: /Inbox/ }));
+    await waitFor(() => expect(grid().getByText("Night Drive")).toBeTruthy());
+    expect(screen.getByRole("toolbar", { name: "Inbox" }).textContent).toContain("3 new songs in elsewhere · 2 already in the library");
+    // A likely duplicate is marked, not hidden.
+    expect(grid().getByText("Glasshouse").parentElement?.querySelector(".likely")?.textContent).toBe("In library?");
+    // The rules run on each, as on any track.
+    await waitFor(() => expect(store.entries.every((e) => !e.busy && e.applied)).toBe(true));
+    expect(store.entries.every((e) => e.inbox && !e.id)).toBe(true);
+
+    // Add the selected one: it leaves the Inbox and joins the library, as a change in History.
+    store.select("/Downloads/Promos/Deep Room.wav");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(store.counts.inbox).toBe(2));
+    expect(store.entries.map((e) => e.row.title)).not.toContain("Deep Room");
+    expect(store.total).toBe(before + 1);
+    expect(store.status).toContain("Added 1 track");
+
+    // Add all the rest.
+    fireEvent.click(screen.getByRole("button", { name: "Add all 2" }));
+    await waitFor(() => expect(store.counts.inbox).toBe(0));
+    expect(screen.getByText(/Nothing new in the Inbox/)).toBeTruthy();
+    await store.chooseView("history");
+    expect(store.history.map((h) => h.summary).slice(0, 2)).toEqual([
+      "Apply rules to 2 tracks",
+      "Add 2 tracks from the Inbox, copied to ~/Music/DJ (undoing keeps the files)",
+    ]);
+
+    // Back in the library, the added songs are there.
+    await store.chooseSmart("all");
+    await waitFor(() => grid().getByText("Night Drive"));
+    expect(store.entries.find((e) => e.row.title === "Night Drive")?.id).toBeTruthy();
+  });
+
   it("hides and shows the sidebar from the toolbar and with Control-Command-S, and remembers it", async () => {
     const store = await open();
     fireEvent.click(screen.getByRole("button", { name: "Hide sidebar" }));

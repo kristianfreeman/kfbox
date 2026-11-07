@@ -308,3 +308,27 @@ export interface AutoCueEvent {
   /** Tracks just written, to update on screen. */
   changed: TrackRow[];
 }
+
+/** Whether adding an Inbox song copies its file into the library folder or moves it. */
+export type AddMode = "copy" | "move";
+
+/** The Inbox: the folder looked through for new songs, where added ones go, and how. */
+export interface InboxSettings {
+  folder: string | null;
+  library: string;
+  mode: AddMode;
+}
+
+/** A song in the Inbox, and the library's track it's likely the same as (same artist, title and length). */
+export interface InboxFile {
+  row: TrackRow;
+  likely: TrackRow | null;
+}
+
+export interface Inbox {
+  folder: string | null;
+  /** The songs the library doesn't have. */
+  files: InboxFile[];
+  /** Songs there the library already has, at that path or as a copy: not shown. */
+  held: number;
+}

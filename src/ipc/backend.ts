@@ -8,6 +8,8 @@ import type {
   GridEdit,
   HistoryEntry,
   ImportReport,
+  Inbox,
+  InboxSettings,
   LibraryChange,
   Listing,
   PlayerTick,
@@ -67,6 +69,16 @@ export interface Backend {
   writeRuleCues(ids: string[], rules: string): Promise<Saved>;
   /** Adds songs, and the songs in folders, to the library where they are, analysed and cued. */
   importFiles(paths: string[]): Promise<ImportReport>;
+  inboxSettings(): Promise<InboxSettings>;
+  setInboxSettings(settings: InboxSettings): Promise<InboxSettings>;
+  /** The Inbox folder's songs the library doesn't have. */
+  inbox(): Promise<Inbox>;
+  /** Analyses an Inbox song, keeping what adding it will need. */
+  analyseInbox(path: string): Promise<Analysis>;
+  /** Copies (or moves) Inbox songs into the library folder, by artist, and imports them, analysed and cued. */
+  addFromInbox(paths: string[]): Promise<ImportReport>;
+  /** Calls back when songs come, go or change in the Inbox folder. */
+  onInboxChanged(listener: () => void): void;
   /** Points missing tracks at files of the same name in a folder. */
   relocateMissing(folder: string): Promise<Saved>;
   setRating(ids: string[], stars: number): Promise<Saved>;
