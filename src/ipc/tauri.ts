@@ -126,7 +126,9 @@ export const tauriBackend: Backend = {
   },
   usbDrives: () => invoke<Drive[]>("usb_drives"),
   exportUsb: (destination, playlists, options) => invoke<UsbReport>("export_usb", { destination, playlists, options }),
-  usbPlan: (destination, playlists, remove) => invoke<UsbPlan>("usb_plan", { destination, playlists, remove }),
+  usbPlan: (destination, playlists, remove, all) => invoke<UsbPlan>("usb_plan", { destination, playlists, remove, all }),
+  movePlaylist: (index, folder, position) => invoke<Saved>("move_playlist", { index, folder, position }),
+  createFolder: (name, folder) => invoke<Saved>("create_folder", { name, folder }),
   stickPlaylists: (destination) => invoke<number[]>("stick_playlists", { destination }),
   cancelUsb: () => invoke("cancel_usb"),
   onUsbProgress: (listener) => {

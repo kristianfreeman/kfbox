@@ -197,6 +197,42 @@ impl Session {
         self.write(&format!("Rename {old} to {name}"), vec![Op::RenamePlaylist { playlist, name: name.to_owned() }], Origin::Hand)
     }
 
+    /// A new, empty folder named `name`, inside the folder at `folder`, or at the top.
+    pub fn create_folder(&self, name: &str, folder: Option<usize>) -> CommandResult<Saved> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(CommandError::Refused("a folder needs a name".to_owned()));
+        }
+        let parent = match folder {
+            Some(index) => Some(self.with_library(|library| match library.playlists.get(index) {
+                Some(p) if p.folder => p.id.clone().ok_or_else(|| CommandError::Refused("an XML's folders can't be changed".to_owned())),
+                _ => Err(CommandError::Refused("that isn't a folder".to_owned())),
+            })?),
+            None => None,
+        };
+        self.write(&format!("New folder {name}"), vec![Op::CreateFolder { name: name.to_owned(), parent }], Origin::Hand)
+    }
+
+    /// Moves the playlist or folder at `index` into the folder at `folder`
+    /// (`None` for the top), at `position` among that folder's others, or
+    /// last: a reorder, or in and out of folders, as one change.
+    pub fn move_playlist(&self, index: usize, folder: Option<usize>, position: Option<usize>) -> CommandResult<Saved> {
+        let (playlist, name) = self.with_library(|library| {
+            let playlist = library.playlists.get(index).ok_or_else(|| CommandError::NoPlaylist(index.to_string()))?;
+            let id = playlist.id.clone().ok_or_else(|| CommandError::Refused("a rekordbox XML's playlists can't be moved".to_owned()))?;
+            Ok((id, playlist.name.clone()))
+        })?;
+        let (parent, into) = match folder {
+            Some(at) => self.with_library(|library| match library.playlists.get(at) {
+                Some(p) if p.folder => Ok((p.id.clone(), p.name.clone())),
+                _ => Err(CommandError::Refused("that isn't a folder".to_owned())),
+            })?,
+            None => (None, String::new()),
+        };
+        let summary = if into.is_empty() { format!("Move {name}") } else { format!("Move {name} into {into}") };
+        self.write(&summary, vec![Op::MovePlaylist { playlist, parent, index: position }], Origin::Hand)
+    }
+
     pub fn delete_playlist(&self, index: usize) -> CommandResult<Saved> {
         let (playlist, name) = self.editable_playlist(index)?;
         self.write(&format!("Delete playlist {name}"), vec![Op::DeletePlaylist { playlist }], Origin::Hand)

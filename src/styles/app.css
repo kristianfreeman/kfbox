@@ -2207,3 +2207,57 @@ button.loop[aria-pressed="true"] {
   grid-row: 1 / span 2;
   grid-column: 2;
 }
+
+/* ---- dragging playlists in the sidebar ---- */
+
+.sidebar.dragging-playlist {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.sidebar.dragging-playlist .source {
+  cursor: grabbing;
+}
+
+.source.dragging {
+  opacity: 0.45;
+}
+
+/* Where the drop lands: a line above or below a row, or the folder itself lit. */
+.source.drop-before,
+.source.drop-after {
+  position: relative;
+}
+
+.source.drop-before::before,
+.source.drop-after::after {
+  content: "";
+  position: absolute;
+  left: var(--space-2);
+  right: var(--space-2);
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.source.drop-before::before {
+  top: -1px;
+}
+
+.source.drop-after::after {
+  bottom: -1px;
+}
+
+.source.drop-into {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* Below every playlist: the end of the top level. */
+.drop-end-line {
+  height: 2px;
+  margin: 2px var(--space-2) 0;
+  border-radius: 1px;
+  background: var(--accent);
+}

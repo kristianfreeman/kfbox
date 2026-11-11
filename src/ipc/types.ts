@@ -275,6 +275,8 @@ export interface UsbOptions {
   remove: boolean;
   /** Replace a rekordbox export on the stick. */
   replace: boolean;
+  /** Every track in the library goes on the stick too, beside the chosen playlists. */
+  all: boolean;
 }
 
 /** Where a USB export has got to. */

@@ -138,6 +138,29 @@ fn a_stick_holds_the_playlist_its_tracks_and_their_cues_colours_and_loops() {
 }
 
 #[test]
+fn all_tracks_puts_the_whole_library_on_the_stick_beside_the_playlists() {
+    let b = bench();
+    let music = b.dir.path().join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    for i in 0..3_u8 {
+        testing::wav(&music.join(format!("song {i}.wav")), i).unwrap();
+    }
+    let ids: Vec<String> = b.session.import_files(&[music]).unwrap().imported.into_iter().map(|r| r.id).collect();
+    b.session.create_playlist("Gig", None, &ids[..1]).unwrap();
+    let stick = tempfile::tempdir().unwrap();
+    // Only the library's tracks with files count: the fixture's own have none.
+    let plan = b.session.usb_plan_with(stick.path(), &[playlist(&b, "Gig")], false, true).unwrap();
+    assert_eq!(plan.add, 3);
+    let all = UsbOptions { all: true, ..UsbOptions::default() };
+    let report = b.session.export_usb(stick.path(), &[playlist(&b, "Gig")], &all, &mut |_| {}, &|| false).unwrap();
+    assert_eq!((report.tracks, report.playlists), (3, 1), "{report:?}");
+    // With no playlist at all, just the tracks.
+    let other = tempfile::tempdir().unwrap();
+    let report = b.session.export_usb(other.path(), &[], &all, &mut |_| {}, &|| false).unwrap();
+    assert_eq!((report.tracks, report.playlists), (3, 0), "{report:?}");
+}
+
+#[test]
 fn exporting_again_syncs_rather_than_rewrites() {
     let b = bench();
     let music = b.dir.path().join("music");

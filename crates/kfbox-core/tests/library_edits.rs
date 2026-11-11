@@ -139,6 +139,47 @@ fn playlists_are_made_filled_emptied_renamed_and_deleted_each_undoably() {
 }
 
 #[test]
+fn playlists_move_in_and_out_of_folders_and_round_their_siblings_each_undoably() {
+    let b = bench();
+    let paths = || b.session.fresh_listing().unwrap().playlists.into_iter().map(|p| p.path).collect::<Vec<_>>();
+    let index_of = |path: &str| b.session.fresh_listing().unwrap().playlists.iter().find(|p| p.path == path).unwrap().index;
+    let before = paths();
+    b.session.create_folder("Vibe", None).unwrap();
+    b.session.create_playlist("Dark", None, &[id(1)]).unwrap();
+    b.session.create_playlist("Light", None, &[id(2)]).unwrap();
+
+    // Into the folder, and the second in at its top.
+    b.session.move_playlist(index_of("Dark"), Some(index_of("Vibe")), None).unwrap();
+    b.session.move_playlist(index_of("Light"), Some(index_of("Vibe")), Some(0)).unwrap();
+    let now = paths();
+    let at = |path: &str| now.iter().position(|p| p == path).unwrap();
+    assert!(at("Vibe") < at("Vibe › Light") && at("Vibe › Light") < at("Vibe › Dark"), "{now:?}");
+    assert_eq!(b.session.playlist_rows(Some(index_of("Vibe › Dark"))).unwrap()[0].id, id(1), "its tracks go with it");
+
+    // Out to the top, first of all, and the folder emptied and deleted.
+    b.session.move_playlist(index_of("Vibe › Dark"), None, Some(0)).unwrap();
+    b.session.move_playlist(index_of("Vibe › Light"), None, Some(1)).unwrap();
+    assert_eq!(paths()[..2], ["Dark".to_owned(), "Light".to_owned()]);
+    b.session.delete_playlist(index_of("Vibe")).unwrap();
+    assert!(!paths().iter().any(|p| p.starts_with("Vibe")));
+    let mut wanted = vec!["Dark".to_owned(), "Light".to_owned()];
+    wanted.extend(before);
+    assert_eq!(paths(), wanted);
+
+    // A folder can't go inside itself.
+    b.session.create_folder("Outer", None).unwrap();
+    b.session.create_folder("Inner", Some(index_of("Outer"))).unwrap();
+    assert!(b.session.move_playlist(index_of("Outer"), Some(index_of("Outer › Inner")), None).is_err());
+
+    let summaries: Vec<String> = b.session.history(9).unwrap().into_iter().map(|e| e.summary).collect();
+    assert!(summaries.contains(&"Move Dark into Vibe".to_owned()), "{summaries:?}");
+    assert!(summaries.contains(&"Move Light".to_owned()), "{summaries:?}");
+    let moved = b.session.history(20).unwrap().into_iter().find(|e| e.summary == "Move Light into Vibe").unwrap();
+    b.session.restore(&moved.commit).unwrap();
+    assert!(paths().contains(&"Vibe › Light".to_owned()), "History takes a move back");
+}
+
+#[test]
 fn a_grid_edit_rewrites_the_analysis_file_and_the_bpm_and_moves_no_cue() {
     let b = bench();
     let song = b.dir.path().join("music/song.wav");

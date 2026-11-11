@@ -773,8 +773,8 @@ export function mockBackend(delayMs = 150): MockBackend {
     usbDrives: async () => [
       { name: "KF-USB", path: "/Volumes/KF-USB", total_bytes: 32e9, free_bytes: 20e9, file_system: "msdos", removable: true, stick },
     ],
-    usbPlan: async (_destination, chosen, remove) => {
-      const members = new Set(chosen.flatMap((i) => playlists[i]?.members ?? []));
+    usbPlan: async (_destination, chosen, remove, all) => {
+      const members = new Set([...(all ? songs.map((_, i) => String(i + 1)) : []), ...chosen.flatMap((i) => playlists[i]?.members ?? [])]);
       if (stick && !stick.ours) {
         return {
           stick,
@@ -806,7 +806,10 @@ export function mockBackend(delayMs = 150): MockBackend {
       if (backend.rekordboxOpen) throw new Error("the export stopped");
       if (stick && !stick.ours && !options.replace)
         throw new Error("this stick holds rekordbox's export; replace it with kfbox's to export here");
-      const members = new Set(chosen.flatMap((i) => playlists[i]?.members ?? []));
+      const members = new Set([
+        ...(options.all ? songs.map((_, i) => String(i + 1)) : []),
+        ...chosen.flatMap((i) => playlists[i]?.members ?? []),
+      ]);
       const total = members.size;
       let done = 0;
       for (const id of members) {
@@ -879,6 +882,36 @@ export function mockBackend(delayMs = 150): MockBackend {
       parts[parts.length - 1] = name;
       playlist.path = parts.join(" › ");
       return commit(`Rename to ${name}`, "action", snapshot());
+    },
+    movePlaylist: async (index, folder, position) => {
+      refuseIfOpen();
+      const moved = playlists[index]!;
+      const parent = folder === null ? "" : playlists[folder]!.path;
+      if (parent === moved.path || parent.startsWith(`${moved.path} › `)) throw new Error("that would put a folder inside itself");
+      const inside = (p: MockPlaylist, path: string) => p.path === path || p.path.startsWith(`${path} › `);
+      const block = playlists.filter((p) => inside(p, moved.path));
+      const rest = playlists.filter((p) => !inside(p, moved.path));
+      const name = moved.path.split(" › ").pop()!;
+      const newPath = parent ? `${parent} › ${name}` : name;
+      for (const p of block) p.path = newPath + p.path.slice(moved.path.length);
+      const depth = parent ? parent.split(" › ").length : 0;
+      const siblings = rest.filter((p) => p.path.split(" › ").length === depth + 1 && (!parent || p.path.startsWith(`${parent} › `)));
+      const before = position === null ? undefined : siblings[position];
+      let at: number;
+      if (before) at = rest.indexOf(before);
+      else {
+        // After the parent's last descendant, or at the end for the top.
+        const within = rest.map((p, i) => (parent ? (inside(p, parent) ? i : -1) : i)).filter((i) => i >= 0);
+        at = (within.length ? Math.max(...within) : rest.length - 1) + 1;
+      }
+      playlists = [...rest.slice(0, at), ...block, ...rest.slice(at)];
+      return commit(folder === null ? `Move ${name}` : `Move ${name} into ${parent.split(" › ").pop()}`, "action", snapshot());
+    },
+    createFolder: async (name, folder) => {
+      refuseIfOpen();
+      const parent = folder === null ? "" : playlists[folder]!.path;
+      playlists = [...playlists, { path: parent ? `${parent} › ${name}` : name, folder: true, members: [] }];
+      return commit(`New folder ${name}`, "action", snapshot());
     },
     deletePlaylist: async (index) => {
       refuseIfOpen();

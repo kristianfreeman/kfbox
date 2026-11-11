@@ -233,6 +233,22 @@ async fn delete_playlist<R: Runtime>(index: usize, app: AppHandle<R>) -> Result<
     blocking(app, move |s| s.delete_playlist(index)).await
 }
 
+/// Moves a playlist or folder, as a drag in the sidebar does.
+#[tauri::command]
+async fn move_playlist<R: Runtime>(
+    index: usize,
+    folder: Option<usize>,
+    position: Option<usize>,
+    app: AppHandle<R>,
+) -> Result<Saved, String> {
+    blocking(app, move |s| s.move_playlist(index, folder, position)).await
+}
+
+#[tauri::command]
+async fn create_folder<R: Runtime>(name: String, folder: Option<usize>, app: AppHandle<R>) -> Result<Saved, String> {
+    blocking(app, move |s| s.create_folder(&name, folder)).await
+}
+
 /// A person's grid edit: the page is the only way in to one.
 #[tauri::command]
 async fn edit_grid<R: Runtime>(id: String, edit: GridEdit, app: AppHandle<R>) -> Result<Saved, String> {
@@ -318,6 +334,8 @@ pub fn commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         remove_from_playlist,
         rename_playlist,
         delete_playlist,
+        move_playlist,
+        create_folder,
         edit_grid,
         auto_cue_enabled,
         set_auto_cue,

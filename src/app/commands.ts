@@ -23,6 +23,7 @@ export function named(store: Store, text: string): Command[] {
       run: () => store.newPlaylist(name),
     },
   ];
+  list.push({ id: "new-folder", label: `New folder “${name}”`, run: () => store.newFolder(name) });
   if (editable) list.push({ id: "rename-playlist", label: `Rename ${editable.path} to “${name}”`, run: () => store.renamePlaylist(name) });
   return list;
 }

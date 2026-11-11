@@ -379,7 +379,11 @@ describe("App", () => {
     expect(commands()).toContain("Settings…⌘,");
     fireEvent.change(palette.getByLabelText("Command or instruction"), { target: { value: "apply all" } });
     // What's typed could also name a new playlist; that comes after a command it matches.
-    expect(commands()).toEqual(["Apply rules to all 6 with empty slots", "New playlist “apply all” with Tideline"]);
+    expect(commands()).toEqual([
+      "Apply rules to all 6 with empty slots",
+      "New playlist “apply all” with Tideline",
+      "New folder “apply all”",
+    ]);
     // A typed command comes before sending the words to the model, so Enter runs it.
     fireEvent.keyDown(palette.getByLabelText("Command or instruction"), { key: "Enter" });
     await waitFor(() => expect(store.entries.every((e) => e.row.hot === "ABCD")).toBe(true));
@@ -909,6 +913,70 @@ describe("App", () => {
     fireEvent.contextMenu(sidebar.getByRole("button", { name: /Inbox/ }));
     backend.pick("Rejected Songs (1)…");
     expect(await screen.findByRole("list", { name: "Rejected songs" })).toBeTruthy();
+  });
+
+  it("drags playlists in and out of folders and round each other, and deletes a folder once it's empty", async () => {
+    const store = await open();
+    const backend = store.backend as ReturnType<typeof mockBackend>;
+    const sidebar = () => within(screen.getByRole("navigation", { name: "Library" }));
+    const paths = () => store.playlists.map((p) => p.path);
+    const row = (name: RegExp) => sidebar().getByRole("button", { name });
+    // A press, a move past the slop, the pointer over where it goes (a fraction of the row's height), and a let go.
+    const drag = async (from: RegExp, to: RegExp | null, at: number) => {
+      fireEvent.pointerDown(row(from), { button: 0, clientY: 0 });
+      fireEvent.pointerMove(window, { clientY: 20 });
+      if (to) fireEvent.pointerMove(row(to), { clientY: at });
+      else fireEvent.pointerMove(sidebar().getByRole("heading", { name: "Playlists" }), { clientY: 0 });
+      fireEvent.pointerUp(window);
+      // The release's click isn't a click on what's under it.
+      fireEvent.click(row(from));
+    };
+    expect(paths()).toEqual(["Sets", "Sets › Peak time", "Warm up"]);
+    await store.choose(store.playlists.find((p) => p.path === "Sets › Peak time")!);
+
+    // Peak time out of Sets, to the end of the top level; the list on screen follows it.
+    await drag(/Peak time/, null, 0);
+    await waitFor(() => expect(paths()).toEqual(["Sets", "Warm up", "Peak time"]));
+    expect(store.chosenPath).toBe("Peak time");
+    // Warm up into Sets, through the folder's middle.
+    await drag(/Warm up/, /Sets/, 0.5);
+    await waitFor(() => expect(paths()).toEqual(["Sets", "Sets › Warm up", "Peak time"]));
+    // Peak time above Sets, through Sets' top.
+    await drag(/Peak time/, /Sets/, 0);
+    await waitFor(() => expect(paths()).toEqual(["Peak time", "Sets", "Sets › Warm up"]));
+
+    // Sets can't go while it holds Warm up; out it comes, and then it can.
+    fireEvent.contextMenu(row(/^Sets/));
+    expect(backend.menuLabels()).toContain("Delete Folder (Drag Its Playlists Out First)");
+    await drag(/Warm up/, /Peak time/, 1);
+    await waitFor(() => expect(paths()).toEqual(["Peak time", "Warm up", "Sets"]));
+    fireEvent.contextMenu(row(/^Sets/));
+    backend.pick("Delete Folder");
+    await waitFor(() => expect(paths()).toEqual(["Peak time", "Warm up"]));
+    await store.chooseView("history");
+    expect(store.history.map((h) => h.summary).slice(0, 2)).toEqual(["Delete playlist Sets", "Move Warm up"]);
+  });
+
+  it("exports all tracks to a stick, with or without playlists, and remembers it for that stick", async () => {
+    const store = await open();
+    const backend = store.backend as ReturnType<typeof mockBackend>;
+    await store.openUsb();
+    fireEvent.click(await screen.findByRole("checkbox", { name: /All tracks/ }));
+    await waitFor(() => expect(store.usbPlan?.add).toBe(6));
+    // Nothing else ticked is fine: all tracks is enough.
+    for (const ticked of screen
+      .getAllByRole("checkbox")
+      .filter((c) => (c as HTMLInputElement).checked && !/All tracks/.test(c.parentElement?.textContent ?? ""))) {
+      fireEvent.click(ticked);
+    }
+    await waitFor(() => expect(store.usbPlan?.add).toBe(6));
+    // The stand-in stick holds rekordbox's export, so this replaces it, as its own button would after asking.
+    await store.exportUsb(true);
+    await waitFor(() => expect(store.usbReport?.tracks).toBe(6));
+    store.openSheet(null);
+    await store.openUsb();
+    expect(store.usbAll).toBe(true);
+    expect(backend.calls.some((c) => c.startsWith("usb /Volumes/KF-USB"))).toBe(true);
   });
 
   it("clicks select, double clicks open, and headers sort", async () => {

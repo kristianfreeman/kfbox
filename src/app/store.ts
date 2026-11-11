@@ -31,6 +31,7 @@ import type {
 } from "../ipc/types";
 import { camelot, fileName } from "../lib/format";
 import { CUE_PULL_PT, snapTime, type Snapped } from "../lib/snap";
+import { dropMove, movedPath, type Drop } from "../lib/tree";
 import { contextMenu, type Item } from "./menus";
 import { Player } from "./player";
 
@@ -109,6 +110,8 @@ const COLUMNS_KEY = "kfbox.columns";
 const ADDED_COLUMN_KEY = "kfbox.columns.added";
 /** Each table's sort, by its list: a playlist's path, or `smart:` and the library's own list. */
 const SORTS_KEY = "kfbox.sorts";
+/** Which drives were last exported to with all tracks, by path. */
+const USB_ALL_KEY = "kfbox.usbAll";
 
 /** The columns kept from last time, with Added, which came later, shown once. */
 function storedColumns(): ColumnId[] {
@@ -1421,6 +1424,9 @@ export class Store {
   usbChosen: number[] = [];
   /** Take off tracks the ticked playlists don't hold. Off unless asked. */
   usbRemove = false;
+  /** Every track in the library goes on the stick too. Kept for each drive that was exported to so. */
+  usbAll = false;
+  private usbAllByDrive: Record<string, boolean> = stored(USB_ALL_KEY, {});
   usbPlan: UsbPlan | null = null;
   private planAsked = 0;
 
@@ -1457,13 +1463,25 @@ export class Store {
   async chooseDrive(drive: Drive | null) {
     this.usbDrive = drive?.path ?? null;
     const theirs = drive?.stick?.ours ? await this.backend.stickPlaylists(drive.path).catch(() => []) : [];
-    this.usbChosen = theirs.length ? theirs : this.editablePlaylist ? [this.editablePlaylist.index] : [];
+    this.usbAll = drive ? (this.usbAllByDrive[drive.path] ?? false) : false;
+    this.usbChosen = theirs.length || this.usbAll ? theirs : this.editablePlaylist ? [this.editablePlaylist.index] : [];
     await this.refreshPlan();
   }
 
   async toggleUsbPlaylist(index: number) {
     this.usbChosen = this.usbChosen.includes(index) ? this.usbChosen.filter((i) => i !== index) : [...this.usbChosen, index];
     await this.refreshPlan();
+  }
+
+  /** Puts every track in the library on the stick too, or not. */
+  async setUsbAll(all: boolean) {
+    this.usbAll = all;
+    await this.refreshPlan();
+  }
+
+  /** Something is chosen to export: playlists, or all tracks. */
+  get usbSomething(): boolean {
+    return this.usbAll || this.usbChosen.length > 0;
   }
 
   async setUsbRemove(remove: boolean) {
@@ -1477,9 +1495,9 @@ export class Store {
     this.usbPlan = null;
     this.usbError = "";
     this.changed();
-    if (!this.usbDrive || this.usbChosen.length === 0) return;
+    if (!this.usbDrive || !this.usbSomething) return;
     try {
-      const plan = await this.backend.usbPlan(this.usbDrive, this.usbChosen, this.usbRemove);
+      const plan = await this.backend.usbPlan(this.usbDrive, this.usbChosen, this.usbRemove, this.usbAll);
       if (asked === this.planAsked) this.usbPlan = plan;
     } catch (e) {
       if (asked === this.planAsked) this.usbError = String(e);
@@ -1490,15 +1508,18 @@ export class Store {
   /** Writes the ticked playlists to the chosen drive. `replace` confirms replacing a rekordbox export. */
   async exportUsb(replace = false) {
     const drive = this.drives.find((d) => d.path === this.usbDrive);
-    if (this.usbBusy || !drive || this.usbChosen.length === 0) return;
+    if (this.usbBusy || !drive || !this.usbSomething) return;
     this.usbBusy = true;
     this.usbError = "";
     this.usbReport = null;
     this.usbProgress = { stage: "checking", done: 0, total: 0, title: "" };
     this.changed();
     try {
-      const options = { file_system: drive.file_system || null, remove: this.usbRemove, replace };
+      const options = { file_system: drive.file_system || null, remove: this.usbRemove, replace, all: this.usbAll };
       this.usbReport = await this.backend.exportUsb(drive.path, this.usbChosen, options);
+      // So the next export to this stick, and how far behind it is, include them all again.
+      this.usbAllByDrive = { ...this.usbAllByDrive, [drive.path]: this.usbAll };
+      keep(USB_ALL_KEY, this.usbAllByDrive);
     } catch (e) {
       this.usbError = String(e);
     } finally {
@@ -1527,8 +1548,9 @@ export class Store {
       if (!drive.stick?.ours) continue;
       try {
         const playlists = await this.backend.stickPlaylists(drive.path);
-        if (playlists.length === 0) continue;
-        const plan = await this.backend.usbPlan(drive.path, playlists, false);
+        const all = this.usbAllByDrive[drive.path] ?? false;
+        if (playlists.length === 0 && !all) continue;
+        const plan = await this.backend.usbPlan(drive.path, playlists, false, all);
         behind[drive.path] = plan.add + plan.cues_changed;
       } catch {
         // A stick that can't be read now says nothing.
@@ -1624,6 +1646,32 @@ export class Store {
       this.chosenPath = parts.join(" › ");
       await this.relist();
     }
+  }
+
+  /** A playlist or folder dropped somewhere else in the sidebar: moved there, as one change in History. The list on
+   * screen stays on screen wherever it went. */
+  async movePlaylist(dragged: number, drop: Drop) {
+    const move = dropMove(this.playlists, dragged, drop);
+    const moving = this.playlists.find((p) => p.index === dragged);
+    if (!move || !moving) return;
+    const parent = move.folder === null ? "" : (this.playlists.find((p) => p.index === move.folder)?.path ?? "");
+    if (await this.write(() => this.backend.movePlaylist(dragged, move.folder, move.position))) {
+      if (this.chosenPath !== null) this.chosenPath = movedPath(this.chosenPath, moving.path, parent);
+      this.collapsed = this.collapsed.map((path) => movedPath(path, moving.path, parent));
+      keep(FOLDERS_KEY, this.collapsed);
+      await this.relist();
+    }
+  }
+
+  /** A new, empty folder at the top of the sidebar, to drag playlists into. */
+  async newFolder(name: string) {
+    if (await this.write(() => this.backend.createFolder(name.trim(), null))) await this.relist();
+  }
+
+  /** Deletes an empty folder, as its menu in the sidebar offers. */
+  async deleteFolder(folder: PlaylistItem) {
+    if (!folder.folder || this.playlists.some((p) => p.path.startsWith(`${folder.path} › `))) return;
+    if (await this.write(() => this.backend.deletePlaylist(folder.index))) await this.relist();
   }
 
   async deletePlaylist() {

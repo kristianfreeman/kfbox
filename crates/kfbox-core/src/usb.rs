@@ -54,6 +54,10 @@ pub struct UsbOptions {
     /// The stick holds rekordbox's export, and it's to be replaced: its
     /// `PIONEER` and `Contents` folders go, and nothing else on the stick.
     pub replace: bool,
+    /// Every track in the library goes on the stick, as well as the chosen
+    /// playlists: a CDJ lists them all under Tracks.
+    #[serde(default)]
+    pub all: bool,
 }
 
 /// What an export of some playlists hands rbl-export.
@@ -191,7 +195,7 @@ impl Session {
     /// What the stick needs from the library for these playlists: its tracks,
     /// the playlists and their folders, the My Tags, and who the library is,
     /// so a stick rekordbox wrote for it keeps the copies it already holds.
-    fn prepare(&self, destination: &Path, chosen: &[usize]) -> CommandResult<Prepared> {
+    fn prepare(&self, destination: &Path, chosen: &[usize], all: bool) -> CommandResult<Prepared> {
         if !destination.is_dir() {
             return Err(CommandError::Refused(format!("{} isn't a folder or a mounted drive", destination.display())));
         }
@@ -199,9 +203,11 @@ impl Session {
         if destination.starts_with(&location.share_root) || location.master_db.starts_with(destination) {
             return Err(CommandError::Refused("that's rekordbox's own library folder, not a stick".to_owned()));
         }
-        let (tracks, playlists) = self.selection(chosen)?;
+        let (tracks, playlists) = self.selection(chosen, all)?;
         if tracks.is_empty() {
-            return Err(CommandError::Refused("those playlists hold no tracks".to_owned()));
+            return Err(CommandError::Refused(
+                if all { "the library holds no tracks with files" } else { "those playlists hold no tracks" }.to_owned(),
+            ));
         }
         let (extras, tag_rows, db_id) = crate::master::with_copy(&location, |db| {
             let ids: Vec<String> = tracks.iter().map(|t| t.0.clone()).collect();
@@ -270,7 +276,12 @@ impl Session {
     /// is written. `remove` says whether tracks the stick holds that the
     /// playlists don't are taken off; without it they stay.
     pub fn usb_plan(&self, destination: &Path, chosen: &[usize], remove: bool) -> CommandResult<UsbPlan> {
-        let prepared = self.prepare(destination, chosen)?;
+        self.usb_plan_with(destination, chosen, remove, false)
+    }
+
+    /// [`Session::usb_plan`], with every track in the library too when `all` is set.
+    pub fn usb_plan_with(&self, destination: &Path, chosen: &[usize], remove: bool, all: bool) -> CommandResult<UsbPlan> {
+        let prepared = self.prepare(destination, chosen, all)?;
         let stick = read_stick(destination);
         if let Some(theirs) = stick.clone().filter(|s| !s.ours) {
             return Ok(UsbPlan {
@@ -318,7 +329,7 @@ impl Session {
         progress: &mut dyn FnMut(&UsbProgress),
         cancelled: &dyn Fn() -> bool,
     ) -> CommandResult<UsbReport> {
-        let prepared = self.prepare(destination, chosen)?;
+        let prepared = self.prepare(destination, chosen, options.all)?;
         if read_stick(destination).is_some_and(|s| !s.ours) {
             if !options.replace {
                 return Err(CommandError::Refused(
@@ -387,7 +398,7 @@ impl Session {
     /// The tracks of the chosen playlists, once each in order, and the
     /// playlists with the folders above them.
     #[allow(clippy::type_complexity, reason = "a private pair of lists")]
-    fn selection(&self, chosen: &[usize]) -> CommandResult<(Vec<(String, crate::session::TrackRow)>, Vec<SourcePlaylist>)> {
+    fn selection(&self, chosen: &[usize], all: bool) -> CommandResult<(Vec<(String, crate::session::TrackRow)>, Vec<SourcePlaylist>)> {
         self.with_library(|library| {
             let mut wanted: HashSet<usize> = HashSet::new();
             for &index in chosen {
@@ -404,6 +415,13 @@ impl Session {
             }
             let mut tracks: Vec<(String, crate::session::TrackRow)> = Vec::new();
             let mut at: HashMap<String, usize> = HashMap::new();
+            if all {
+                // The whole collection first, in its own order; the playlists then point into it.
+                for track in library.tracks.iter().filter(|t| t.path.as_ref().is_some_and(|p| p.exists())) {
+                    at.insert(track.id.clone(), tracks.len());
+                    tracks.push((track.id.clone(), crate::session::TrackRow::of(track)));
+                }
+            }
             let mut playlists = Vec::new();
             for (index, playlist) in library.playlists.iter().enumerate().filter(|(i, _)| wanted.contains(i)) {
                 let parent = parent_of(library, &playlist.path);

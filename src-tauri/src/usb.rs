@@ -77,9 +77,17 @@ pub fn cancel_usb() {
 
 /// What exporting these playlists to the drive would do, before anything is written.
 #[tauri::command]
-pub async fn usb_plan<R: Runtime>(destination: String, playlists: Vec<usize>, remove: bool, app: AppHandle<R>) -> Result<UsbPlan, String> {
+pub async fn usb_plan<R: Runtime>(
+    destination: String,
+    playlists: Vec<usize>,
+    remove: bool,
+    all: Option<bool>,
+    app: AppHandle<R>,
+) -> Result<UsbPlan, String> {
+    // Every track in the library too, when asked; playlists only otherwise.
+    let all = all.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
-        app.state::<Session>().usb_plan(std::path::Path::new(&destination), &playlists, remove).map_err(|e| e.to_string())
+        app.state::<Session>().usb_plan_with(std::path::Path::new(&destination), &playlists, remove, all).map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?

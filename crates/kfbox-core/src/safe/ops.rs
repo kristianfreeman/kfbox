@@ -135,6 +135,18 @@ pub enum Op {
     DeletePlaylist {
         playlist: String,
     },
+    /// A new, empty folder under a folder (`None` for the top).
+    CreateFolder {
+        name: String,
+        parent: Option<String>,
+    },
+    /// A playlist or folder moved under `parent` (`None` for the top), at
+    /// `index` among its children once lifted out, or last.
+    MovePlaylist {
+        playlist: String,
+        parent: Option<String>,
+        index: Option<usize>,
+    },
     /// A new beat grid in the track's analysis file, and its BPM. A person's
     /// edit only: nothing automatic writes a grid.
     SetGrid {
@@ -306,6 +318,38 @@ fn regridded(writer: &Writer, share_root: &Path, track: &str, beats: &[rbl_anlz:
 
 /// Applies every op through `writer`, which is open on a staged copy.
 /// `share_root` is where the library's analysis files are now.
+/// A change to the playlist tree or what a playlist holds.
+fn playlist_op(writer: &mut Writer, op: &Op) -> Result<(), SafeError> {
+    match op {
+        Op::CreatePlaylist { name, parent, tracks } => {
+            let id = writer.create_playlist(name, parent.as_deref().unwrap_or("root"))?;
+            if !tracks.is_empty() {
+                writer.add_tracks(&id, tracks)?;
+            }
+        }
+        Op::AddToPlaylist { playlist, tracks } => {
+            writer.add_tracks(playlist, tracks)?;
+        }
+        Op::RemoveFromPlaylist { playlist, tracks } => {
+            writer.remove_tracks(playlist, tracks)?;
+        }
+        Op::RenamePlaylist { playlist, name } => {
+            writer.rename(playlist, name)?;
+        }
+        Op::DeletePlaylist { playlist } => {
+            writer.delete_playlist(playlist)?;
+        }
+        Op::MovePlaylist { playlist, parent, index } => {
+            writer.move_to(playlist, parent.as_deref().unwrap_or("root"), *index)?;
+        }
+        Op::CreateFolder { name, parent } => {
+            writer.create_folder(name, parent.as_deref().unwrap_or("root"))?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 pub(super) fn apply(writer: &mut Writer, share_root: &Path, ops: &[Op]) -> Result<Applied, SafeError> {
     let mut applied = Applied::default();
     for op in ops {
@@ -372,24 +416,13 @@ pub(super) fn apply(writer: &mut Writer, share_root: &Path, ops: &[Op]) -> Resul
             Op::SetMyTags { track, tags } => {
                 writer.set_my_tags(track, tags)?;
             }
-            Op::CreatePlaylist { name, parent, tracks } => {
-                let id = writer.create_playlist(name, parent.as_deref().unwrap_or("root"))?;
-                if !tracks.is_empty() {
-                    writer.add_tracks(&id, tracks)?;
-                }
-            }
-            Op::AddToPlaylist { playlist, tracks } => {
-                writer.add_tracks(playlist, tracks)?;
-            }
-            Op::RemoveFromPlaylist { playlist, tracks } => {
-                writer.remove_tracks(playlist, tracks)?;
-            }
-            Op::RenamePlaylist { playlist, name } => {
-                writer.rename(playlist, name)?;
-            }
-            Op::DeletePlaylist { playlist } => {
-                writer.delete_playlist(playlist)?;
-            }
+            Op::CreatePlaylist { .. }
+            | Op::AddToPlaylist { .. }
+            | Op::RemoveFromPlaylist { .. }
+            | Op::RenamePlaylist { .. }
+            | Op::DeletePlaylist { .. }
+            | Op::MovePlaylist { .. }
+            | Op::CreateFolder { .. } => playlist_op(writer, op)?,
             Op::SetGrid { track, beats, bpm_x100 } => {
                 applied.files.extend(regridded(writer, share_root, track, beats)?);
                 writer.save_grid_revision(track, *bpm_x100)?;

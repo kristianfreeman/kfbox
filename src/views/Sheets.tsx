@@ -294,7 +294,7 @@ export function UsbSheet({ store }: { store: Store }) {
   const report = store.usbReport;
   const updating = drive?.stick?.ours ?? false;
   const replacing = plan?.replaces ?? false;
-  const ready = !!drive && store.usbChosen.length > 0 && !!plan && !store.usbBusy;
+  const ready = !!drive && store.usbSomething && !!plan && !store.usbBusy;
   return (
     <Sheet store={store} title="Export to USB">
       <h3>Drive</h3>
@@ -323,7 +323,12 @@ export function UsbSheet({ store }: { store: Store }) {
           ))}
         </div>
       )}
-      <h3>Playlists</h3>
+      <h3>Tracks and playlists</h3>
+      <label className="choice all-tracks">
+        <input type="checkbox" checked={store.usbAll} onChange={(e) => void store.setUsbAll(e.target.checked)} disabled={store.usbBusy} />
+        <span>All tracks</span>
+        <span className="faint">{store.total ?? 0} tracks, browsed under Tracks on the CDJs</span>
+      </label>
       <div className="choices" role="group" aria-label="Playlists to export">
         {store.playlists.map((p) => (
           <label key={p.path} className="choice" style={{ paddingLeft: `${(p.path.split(" › ").length - 1) * 14}px` }}>
@@ -346,7 +351,11 @@ export function UsbSheet({ store }: { store: Store }) {
             onChange={(e) => void store.setUsbRemove(e.target.checked)}
             disabled={store.usbBusy}
           />
-          <span>Also take off tracks that aren't in these playlists</span>
+          <span>
+            {store.usbAll
+              ? "Also take off tracks that are no longer in the library"
+              : "Also take off tracks that aren't in these playlists"}
+          </span>
           <span />
         </label>
       )}

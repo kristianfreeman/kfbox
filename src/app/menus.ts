@@ -144,7 +144,16 @@ export function sidebarMenu(store: Store, target: SidebarTarget): Item[] {
       ];
     case "folder": {
       const open = !store.collapsed.includes(target.playlist.path);
-      return [{ label: open ? "Collapse" : "Expand", run: () => store.toggleFolder(target.playlist.path) }];
+      const empty = !store.playlists.some((p) => p.path.startsWith(`${target.playlist.path} › `));
+      return [
+        { label: open ? "Collapse" : "Expand", run: () => store.toggleFolder(target.playlist.path) },
+        "-",
+        {
+          label: empty ? "Delete Folder" : "Delete Folder (Drag Its Playlists Out First)",
+          run: () => store.deleteFolder(target.playlist),
+          enabled: empty && store.libraryOpen,
+        },
+      ];
     }
     case "drive":
       return [

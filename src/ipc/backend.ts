@@ -99,6 +99,10 @@ export interface Backend {
   setRating(ids: string[], stars: number): Promise<Saved>;
   /** `tags` as `Column: Tag`, from the library's own. */
   setMyTags(ids: string[], tags: string[], mode: "add" | "remove" | "set"): Promise<Saved>;
+  /** Moves a playlist or folder into the folder at `folder` (`null` for the top), at `position` among its others, or last. */
+  movePlaylist(index: number, folder: number | null, position: number | null): Promise<Saved>;
+  /** A new, empty folder inside the folder at `folder`, or `null` for the top. */
+  createFolder(name: string, folder: number | null): Promise<Saved>;
   /** `folder` is a folder's index, or `null` for the top. */
   createPlaylist(name: string, folder: number | null, ids: string[]): Promise<Saved>;
   addToPlaylist(index: number, ids: string[]): Promise<Saved>;
@@ -115,7 +119,7 @@ export interface Backend {
   /** Writes these playlists (a folder brings what's in it) to the drive at `destination`. */
   exportUsb(destination: string, playlists: number[], options: UsbOptions): Promise<UsbReport>;
   /** What that export would do, before anything is written. */
-  usbPlan(destination: string, playlists: number[], remove: boolean): Promise<UsbPlan>;
+  usbPlan(destination: string, playlists: number[], remove: boolean, all: boolean): Promise<UsbPlan>;
   /** The library's playlists a kfbox stick already holds. */
   stickPlaylists(destination: string): Promise<number[]>;
   cancelUsb(): Promise<void>;
