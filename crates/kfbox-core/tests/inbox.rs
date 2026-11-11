@@ -197,6 +197,52 @@ fn adding_copies_to_artist_dash_title_imports_the_copy_and_undo_keeps_it() {
 }
 
 #[test]
+fn a_rejected_song_leaves_the_inbox_and_stays_out_under_any_name_until_restored() {
+    let b = bench();
+    let song = put(&fixture_song("click-plain.mp3"), &b.inbox().join("Someone/Release/01 click.mp3"));
+    let tone = b.inbox().join("tone.wav");
+    testing::wav(&tone, 4).unwrap();
+    assert_eq!(shown(&b).len(), 2);
+    let bytes = std::fs::read(&song).unwrap();
+    let modified = std::fs::metadata(&song).unwrap().modified().unwrap();
+
+    let rejected = b.session.reject_from_inbox(std::slice::from_ref(&song));
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(rejected[0].title, "Click Plain", "named as the Inbox showed it");
+    assert_eq!(shown(&b), std::slice::from_ref(&tone));
+    assert_eq!(b.session.inbox().unwrap().rejected, 1);
+    // The file is left exactly as it was.
+    assert_eq!((std::fs::read(&song).unwrap(), std::fs::metadata(&song).unwrap().modified().unwrap()), (bytes, modified));
+    // Rejecting it again changes nothing.
+    assert_eq!(b.session.reject_from_inbox(std::slice::from_ref(&song)), []);
+
+    // Moved or renamed on the NAS, it's still rejected by its bytes.
+    let renamed = b.inbox().join("Someone/Other/02 renamed.mp3");
+    std::fs::create_dir_all(renamed.parent().unwrap()).unwrap();
+    std::fs::rename(&song, &renamed).unwrap();
+    assert_eq!(shown(&b), std::slice::from_ref(&tone));
+
+    // While the NAS is away, the last listing leaves it out too.
+    b.session.reject_from_inbox(std::slice::from_ref(&tone));
+    std::fs::rename(b.inbox(), b.dir.path().join("unmounted")).unwrap();
+    let away = b.session.inbox().unwrap();
+    assert!(!away.available);
+    assert_eq!(away.files, []);
+    std::fs::rename(b.dir.path().join("unmounted"), b.inbox()).unwrap();
+
+    // Restored, by the path it was rejected at, it's back.
+    let listed: Vec<String> = b.session.rejected_from_inbox().into_iter().map(|r| r.path).collect();
+    assert_eq!(listed, [song.display().to_string(), tone.display().to_string()]);
+    assert_eq!(b.session.restore_to_inbox(&listed), 2);
+    let mut back = shown(&b);
+    back.sort();
+    let mut wanted = vec![renamed, tone];
+    wanted.sort();
+    assert_eq!(back, wanted);
+    assert_eq!(b.session.rejected_from_inbox(), []);
+}
+
+#[test]
 fn nothing_is_copied_while_rekordbox_is_open() {
     let b = bench();
     let tone = b.inbox().join("tone.wav");

@@ -75,6 +75,23 @@ pub struct Inbox {
     /// Songs there the library already has, as the same bytes or as the same
     /// artist, title and length in another file, and so not shown.
     pub held: usize,
+    /// Songs there that were rejected, and so aren't shown.
+    pub rejected: usize,
+}
+
+/// A song rejected from the Inbox: kept out of it from then on, at that path
+/// and, by its bytes, anywhere else in the folder. The file isn't touched.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Rejected {
+    pub path: String,
+    pub title: String,
+    pub artist: String,
+    /// Its size, and a hash of its two ends, as for a copy; None when it
+    /// couldn't be read (the NAS away), so only its path counts.
+    pub size: Option<u64>,
+    pub hash: Option<String>,
+    /// When, in seconds since 1970.
+    pub at: u64,
 }
 
 /// `~/Music/DJ`, where the library's own files are kept unless the settings say otherwise.
@@ -227,6 +244,14 @@ fn listing_name(folder: &str) -> String {
 /// Where the copies of added Inbox songs went, by the original's path.
 const COPIES: &str = "inbox:copies";
 
+/// The songs rejected from the Inbox, oldest first.
+const REJECTED: &str = "inbox:rejected";
+
+/// A file's size and the hash of its ends, as a [`Rejected`] keeps them.
+fn print_of(path: &Path) -> Option<(u64, String)> {
+    fingerprint(path).map(|(size, hash)| (size, crate::hex(&hash)))
+}
+
 impl Session {
     #[must_use]
     pub fn inbox_settings(&self) -> InboxSettings {
@@ -267,8 +292,20 @@ impl Session {
             rows.iter().filter_map(|r| identity(&r.artist, &r.title, r.duration_secs).map(|id| (id, r))).collect();
         let likely = |row: &TrackRow| identity(&row.artist, &row.title, row.duration_secs).is_some_and(|id| identities.contains_key(&id));
 
+        let rejected = self.rejected_from_inbox();
+        let rejected_paths: HashSet<&str> = rejected.iter().map(|r| r.path.as_str()).collect();
+        let rejected_prints: HashMap<u64, HashSet<&str>> = rejected.iter().fold(HashMap::new(), |mut sizes, r| {
+            if let (Some(size), Some(hash)) = (r.size, r.hash.as_deref()) {
+                sizes.entry(size).or_insert_with(HashSet::new).insert(hash);
+            }
+            sizes
+        });
+
         if !Path::new(&folder).is_dir() {
             let mut inbox: Inbox = cache::kept(&self.cache, &listing_name(&folder)).unwrap_or_default();
+            let before = inbox.files.len();
+            inbox.files.retain(|f| !rejected_paths.contains(f.row.path.as_str()));
+            inbox.rejected += before - inbox.files.len();
             let copies: HashMap<String, String> = cache::kept(&self.cache, COPIES).unwrap_or_default();
             let paths: HashSet<&str> = rows.iter().map(|r| r.path.as_str()).collect();
             // Its bytes can't be read: a song whose copy is in the library, or that's likely there, is held.
@@ -302,7 +339,17 @@ impl Session {
                 inbox.held += 1;
                 continue;
             }
+            // Rejected, here or as the same bytes under another name.
+            let shown = file.to_string_lossy();
             let size = std::fs::metadata(&file).map(|m| m.len()).ok();
+            let same_bytes = || {
+                let candidates = size.and_then(|size| rejected_prints.get(&size))?;
+                print_of(&file).map(|(_, hash)| candidates.contains(hash.as_str()))
+            };
+            if rejected_paths.contains(shown.as_ref()) || same_bytes() == Some(true) {
+                inbox.rejected += 1;
+                continue;
+            }
             if let Some(same) = size.and_then(|size| sizes.get(&size)) {
                 let print = fingerprint(&file);
                 if print.is_some() && same.iter().any(|row| fingerprint(Path::new(&row.path)) == print) {
@@ -346,6 +393,53 @@ impl Session {
         }
         cache::keep(&self.cache, &listing_name(&folder), &inbox);
         Ok(inbox)
+    }
+
+    /// The songs rejected from the Inbox, oldest first.
+    #[must_use]
+    pub fn rejected_from_inbox(&self) -> Vec<Rejected> {
+        cache::kept(&self.cache, REJECTED).unwrap_or_default()
+    }
+
+    /// Rejects Inbox songs: they leave the Inbox and stay out of it, under
+    /// that name or another. The files are never touched. Returns the ones
+    /// newly rejected.
+    pub fn reject_from_inbox(&self, paths: &[PathBuf]) -> Vec<Rejected> {
+        let mut rejected = self.rejected_from_inbox();
+        // The names from the last look, which works with the NAS away too.
+        let folder = self.inbox_settings().folder.unwrap_or_default();
+        let listing: Inbox = cache::kept(&self.cache, &listing_name(&folder)).unwrap_or_default();
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let mut new = Vec::new();
+        for path in paths {
+            let shown = path.to_string_lossy().into_owned();
+            if rejected.iter().any(|r| r.path == shown) {
+                continue;
+            }
+            let row = listing.files.iter().find(|f| f.row.path == shown).map(|f| &f.row);
+            let (title, artist) = row.map_or_else(
+                || {
+                    let (tags, _) = cache::tags(&self.cache, path);
+                    (tags.title, tags.artist)
+                },
+                |row| (row.title.clone(), row.artist.clone()),
+            );
+            let print = print_of(path);
+            new.push(Rejected { path: shown, title, artist, size: print.as_ref().map(|p| p.0), hash: print.map(|p| p.1), at });
+        }
+        rejected.extend(new.iter().cloned());
+        cache::keep(&self.cache, REJECTED, &rejected);
+        new
+    }
+
+    /// Takes songs off the rejected list, by the path they were rejected at:
+    /// they're in the Inbox again. Returns how many were.
+    pub fn restore_to_inbox(&self, paths: &[String]) -> usize {
+        let mut rejected = self.rejected_from_inbox();
+        let before = rejected.len();
+        rejected.retain(|r| !paths.contains(&r.path));
+        cache::keep(&self.cache, REJECTED, &rejected);
+        before - rejected.len()
     }
 
     /// Analyses an Inbox song for the deck, keeping what rekordbox will want

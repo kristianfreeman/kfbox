@@ -23,6 +23,25 @@ export function InboxBar({ store }: { store: Store }) {
           store.inboxHeld > 0 && <span className="faint"> · {store.inboxHeld} already in the library</span>
         )}
       </span>
+      {store.lastRejected ? (
+        <button className="btn" onClick={() => void store.undoReject()}>
+          Undo reject
+        </button>
+      ) : (
+        store.inboxRejected > 0 && (
+          <button className="link" onClick={() => void store.openRejected()}>
+            {store.inboxRejected} rejected
+          </button>
+        )
+      )}
+      <button
+        className="btn"
+        disabled={!current?.inbox}
+        title="Out of the Inbox for good; the file stays where it is (X)"
+        onClick={() => void store.rejectSelected()}
+      >
+        Reject
+      </button>
       <button className="btn" disabled={busy || away || !current?.inbox} title={where} onClick={() => void store.addSelectedFromInbox()}>
         Add
       </button>

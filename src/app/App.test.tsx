@@ -593,6 +593,43 @@ describe("App", () => {
     expect(store.entries.find((e) => e.row.title === "Bird in a Cage")?.id).toBeTruthy();
   });
 
+  it("X rejects the selected Inbox song for good, Undo takes it back, and the rejected list restores any", async () => {
+    const store = await open();
+    await store.chooseSmart("inbox");
+    await waitFor(() => expect(store.entries.every((e) => !e.busy && e.applied)).toBe(true));
+    expect(store.current?.row.title).toBe("Bird in a Cage");
+
+    fireEvent.keyDown(window, { key: "x" });
+    await waitFor(() => expect(store.entries.map((e) => e.row.title)).toEqual(["Dobermann (Original Mix)", "Lizard Lurker"]));
+    // The next one is selected.
+    expect(store.current?.row.title).toBe("Dobermann (Original Mix)");
+    expect(store.counts.inbox).toBe(2);
+    expect(store.status).toBe("Rejected Bird in a Cage");
+    // It stays out when the Inbox is looked at again.
+    await store.refreshInbox();
+    expect(store.entries.map((e) => e.row.title)).not.toContain("Bird in a Cage");
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo reject" }));
+    await waitFor(() => expect(store.entries.map((e) => e.row.title)).toContain("Bird in a Cage"));
+    expect(store.current?.row.title).toBe("Bird in a Cage");
+
+    // Two rejected, from the button and from ⌘K, then restored from the list.
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    await waitFor(() => expect(store.counts.inbox).toBe(2));
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    fireEvent.change(screen.getByLabelText("Command or instruction"), { target: { value: "reject" } });
+    fireEvent.click(await screen.findByRole("option", { name: /Reject Dobermann/ }));
+    await waitFor(() => expect(store.counts.inbox).toBe(1));
+    fireEvent.click(screen.getByRole("button", { name: "Undo reject" }));
+    await waitFor(() => expect(store.counts.inbox).toBe(2));
+    fireEvent.click(screen.getByRole("button", { name: "1 rejected" }));
+    const list = within(await screen.findByRole("list", { name: "Rejected songs" }));
+    expect(list.getByText("Bird in a Cage")).toBeTruthy();
+    fireEvent.click(list.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(store.counts.inbox).toBe(3));
+    expect(screen.getByText("Nothing is rejected.")).toBeTruthy();
+  });
+
   it("while the NAS isn't mounted the Inbox shows its last look, unavailable, and comes back when it is", async () => {
     const store = await open();
     const backend = store.backend as ReturnType<typeof mockBackend>;

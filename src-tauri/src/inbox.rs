@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use kfbox_core::cache::{self, Cache};
 use kfbox_core::import::ImportReport;
-use kfbox_core::inbox::{signature, Inbox, InboxSettings};
+use kfbox_core::inbox::{signature, Inbox, InboxSettings, Rejected};
 use kfbox_core::session::{Analysis, Session};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
@@ -84,6 +84,24 @@ pub async fn analyse_inbox<R: Runtime>(path: String, app: AppHandle<R>) -> Resul
         s.analyse_inbox_file(&song)
     })
     .await
+}
+
+/// Rejects Inbox songs: out of the Inbox for good, files untouched.
+#[tauri::command]
+pub async fn reject_from_inbox<R: Runtime>(paths: Vec<String>, app: AppHandle<R>) -> Result<Vec<Rejected>, String> {
+    blocking(app, move |s| Ok(s.reject_from_inbox(&paths.iter().map(PathBuf::from).collect::<Vec<_>>()))).await
+}
+
+/// Puts rejected songs back in the Inbox, by the path they were rejected at.
+#[tauri::command]
+pub fn restore_to_inbox(paths: Vec<String>, session: State<'_, Session>) -> usize {
+    session.restore_to_inbox(&paths)
+}
+
+/// The songs rejected from the Inbox.
+#[tauri::command]
+pub fn rejected_from_inbox(session: State<'_, Session>) -> Vec<Rejected> {
+    session.rejected_from_inbox()
 }
 
 /// Copies Inbox songs into the library folder and imports them.

@@ -15,6 +15,7 @@ import type {
   InboxFile,
   InboxSettings,
   MusicStatus,
+  Rejected,
   LibraryChange,
   Listing,
   PlayerTick,
@@ -379,6 +380,7 @@ export function mockBackend(delayMs = 150): MockBackend {
     ["Rene Wise/Lurker/01 Rene Wise - Lizard Lurker.mp3", "Rene Wise", "Lizard Lurker", 0.64, "closing"],
   ];
   const inboxListeners: (() => void)[] = [];
+  let rejected: Rejected[] = [];
   const inboxFile = ([path, artist, title, score, fit]: (typeof inboxSongs)[number]): InboxFile => ({
     row: { ...asRow([title, artist, 0], 0, []), id: "", path: `${inboxSettings.folder}/${path}`, key: "", added: "", genre: "" },
     djq: { fit, score, features: ["energy 0.8", "groove 0.7"], release: path.split("/")[1] ?? "", label: "", isrc: "" },
@@ -646,8 +648,9 @@ export function mockBackend(delayMs = 150): MockBackend {
     },
     inbox: async () => {
       await wait();
-      if (!inboxSettings.folder) return { folder: null, available: false, files: [], held: 0 };
-      return { folder: inboxSettings.folder, available: backend.inboxAvailable, files: inboxSongs.map(inboxFile), held: 2 };
+      if (!inboxSettings.folder) return { folder: null, available: false, files: [], held: 0, rejected: 0 };
+      const files = inboxSongs.map(inboxFile).filter((f) => !rejected.some((r) => r.path === f.row.path));
+      return { folder: inboxSettings.folder, available: backend.inboxAvailable, files, held: 2, rejected: rejected.length };
     },
     analyseInbox: async (path) => {
       const song = inboxSongs.find((s) => inboxFile(s).row.path === path);
@@ -679,6 +682,22 @@ export function mockBackend(delayMs = 150): MockBackend {
       }
       return report;
     },
+    rejectFromInbox: async (paths) => {
+      const fresh = paths
+        .filter((path) => !rejected.some((r) => r.path === path))
+        .map((path) => {
+          const row = inboxSongs.map(inboxFile).find((f) => f.row.path === path)?.row;
+          return { path, title: row?.title ?? path, artist: row?.artist ?? "", size: 1, hash: "ab", at: 1 };
+        });
+      rejected = [...rejected, ...fresh];
+      return fresh;
+    },
+    restoreToInbox: async (paths) => {
+      const before = rejected.length;
+      rejected = rejected.filter((r) => !paths.includes(r.path));
+      return before - rejected.length;
+    },
+    rejectedFromInbox: async () => rejected,
     onInboxChanged: (listener) => inboxListeners.push(listener),
     inboxChanged: () => inboxListeners.forEach((listener) => listener()),
     musicStatus: async () => music,

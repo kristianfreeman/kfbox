@@ -16,6 +16,7 @@ import type {
   InboxSettings,
   LibraryChange,
   MusicStatus,
+  Rejected,
   Listing,
   PlayerTick,
   QuickResult,
@@ -70,6 +71,9 @@ export const tauriBackend: Backend = {
   inbox: () => invoke<Inbox>("inbox"),
   analyseInbox: (path) => invoke<Analysis>("analyse_inbox", { path }),
   addFromInbox: (paths) => invoke<ImportReport>("add_from_inbox", { paths }),
+  rejectFromInbox: (paths) => invoke<Rejected[]>("reject_from_inbox", { paths }),
+  restoreToInbox: (paths) => invoke<number>("restore_to_inbox", { paths }),
+  rejectedFromInbox: () => invoke<Rejected[]>("rejected_from_inbox"),
   onInboxChanged: (listener) => {
     void listen("inbox-changed", () => listener());
   },

@@ -340,6 +340,19 @@ export interface Inbox {
   files: InboxFile[];
   /** Songs there the library already has, by bytes or by artist, title and length: not shown. */
   held: number;
+  /** Songs there that were rejected: not shown. */
+  rejected: number;
+}
+
+/** A song rejected from the Inbox, kept out of it at that path and, by its bytes, under any other. */
+export interface Rejected {
+  path: string;
+  title: string;
+  artist: string;
+  size: number | null;
+  hash: string | null;
+  /** When, in seconds since 1970. */
+  at: number;
 }
 
 /** Keeping Music's DJ library up to date with the library folder. */

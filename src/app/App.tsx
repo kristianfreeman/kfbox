@@ -6,7 +6,7 @@ import { InboxBar } from "../views/InboxBar";
 import { Deck } from "../views/Deck";
 import { Palette } from "../views/Palette";
 import { RulesView } from "../views/RulesView";
-import { ImportSheet, SettingsSheet, UsbSheet, WizardSheet } from "../views/Sheets";
+import { ImportSheet, RejectedSheet, SettingsSheet, UsbSheet, WizardSheet } from "../views/Sheets";
 import { Sidebar } from "../views/Sidebar";
 import { TrackTable } from "../views/TrackTable";
 import { Glow, litPill } from "../views/Glow";
@@ -275,6 +275,7 @@ export function App({ store: source }: { store: Store }) {
         "/": () => source.openQuick(),
         s: () => source.toggleSnap(),
         k: () => source.toggleMetronome(),
+        x: () => void source.rejectSelected(),
       });
       const action = actions[event.key];
       // A focused button handles its own Enter. Space always plays, so the last
@@ -328,6 +329,7 @@ export function App({ store: source }: { store: Store }) {
       {store.sheet === "wizard" && <WizardSheet store={store} />}
       {store.sheet === "import" && <ImportSheet store={store} />}
       {store.sheet === "usb" && <UsbSheet store={store} />}
+      {store.sheet === "rejected" && <RejectedSheet store={store} />}
     </div>
   );
 }

@@ -16,6 +16,7 @@ import type {
   InboxSettings,
   LibraryChange,
   MusicStatus,
+  Rejected,
   Listing,
   PlaylistItem,
   QuickResult,
@@ -62,7 +63,7 @@ export type View = "tracks" | "rules" | "history";
 
 /** The library's own lists, beside the playlists. */
 /** The dialogs over the window. */
-export type Sheet = "settings" | "wizard" | "import" | "usb";
+export type Sheet = "settings" | "wizard" | "import" | "usb" | "rejected";
 
 export type Smart = "all" | "recent" | "nocues" | "early" | "missing" | "inbox";
 
@@ -237,6 +238,12 @@ export class Store {
   inboxSettings: InboxSettings | null = null;
   /** Songs in the Inbox folder the library already has, which it doesn't show. */
   inboxHeld = 0;
+  /** Songs in the Inbox folder that were rejected, which it doesn't show. */
+  inboxRejected = 0;
+  /** The rejected songs, while their list is open. */
+  rejectedSongs: Rejected[] = [];
+  /** The paths of the last reject, while it can still be undone from the Inbox bar. */
+  lastRejected: string[] | null = null;
   /** The Inbox's folder can be read: false while the NAS isn't mounted, when the last listing shows. */
   inboxAvailable = true;
   /** How Music's DJ library stands against the library folder. */
@@ -960,6 +967,7 @@ export class Store {
     }
     this.counts = { ...this.counts, inbox: inbox.files.length };
     this.inboxHeld = inbox.held;
+    this.inboxRejected = inbox.rejected;
     this.inboxAvailable = inbox.available;
     if (this.inboxShown && mine === this.generation) {
       const known = new Map(this.entries.map((e) => [e.key, e]));
@@ -1053,6 +1061,60 @@ export class Store {
   async musicResume() {
     this.music = await this.backend.musicResume().catch((e) => ({ ...this.music!, note: String(e) }));
     this.changed();
+  }
+
+  /** Rejects the selected Inbox song: it leaves the Inbox and stays out, under any name, and the next one is selected.
+   * The file isn't touched. */
+  async rejectSelected() {
+    const entry = this.current;
+    if (!entry?.inbox || !this.inboxShown) return;
+    const path = entry.row.path;
+    const at = this.rows.findIndex((e) => e.key === entry.key);
+    try {
+      await this.backend.rejectFromInbox([path]);
+    } catch (e) {
+      this.setStatus(String(e));
+      return;
+    }
+    this.entries = this.entries.filter((e) => e.key !== entry.key);
+    this.refreshRows();
+    const next = this.rows[Math.min(at, this.rows.length - 1)];
+    if (next) {
+      this.revealed += 1;
+      this.select(next.key);
+    }
+    this.counts = { ...this.counts, inbox: Math.max(0, this.counts.inbox - 1) };
+    this.inboxRejected += 1;
+    this.lastRejected = [path];
+    this.setStatus(`Rejected ${entry.row.title}`);
+    this.changed();
+  }
+
+  /** Takes back the last reject: the song is in the Inbox again. */
+  async undoReject() {
+    const paths = this.lastRejected;
+    if (!paths) return;
+    this.lastRejected = null;
+    await this.backend.restoreToInbox(paths).catch((e) => this.setStatus(String(e)));
+    await this.refreshInbox();
+    const back = this.entries.find((e) => e.row.path === paths[0]);
+    if (back) this.showTrack(back.key);
+  }
+
+  /** Opens the list of rejected songs, to restore any. */
+  async openRejected() {
+    this.rejectedSongs = await this.backend.rejectedFromInbox().catch(() => []);
+    this.sheet = "rejected";
+    this.changed();
+  }
+
+  /** Puts rejected songs back in the Inbox. */
+  async restoreRejected(paths: string[]) {
+    await this.backend.restoreToInbox(paths).catch((e) => this.setStatus(String(e)));
+    if (this.lastRejected?.some((p) => paths.includes(p))) this.lastRejected = null;
+    this.rejectedSongs = await this.backend.rejectedFromInbox().catch(() => []);
+    this.changed();
+    await this.refreshInbox();
   }
 
   /** Adds the selected Inbox song. */

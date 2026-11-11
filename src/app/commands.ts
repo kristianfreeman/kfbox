@@ -57,6 +57,27 @@ export function commands(store: Store): Command[] {
       run: () => store.applyRulesToList(),
       disabled: targets === 0,
     },
+    ...(store.inboxShown
+      ? [
+          {
+            id: "inbox-add",
+            label: entry?.inbox ? `Add ${entry.row.title} to the library` : "Add to the library",
+            run: () => store.addSelectedFromInbox(),
+            disabled: !entry?.inbox || !store.inboxAvailable,
+          },
+          {
+            id: "inbox-reject",
+            label: entry?.inbox ? `Reject ${entry.row.title}` : "Reject",
+            keys: "X",
+            run: () => store.rejectSelected(),
+            disabled: !entry?.inbox,
+          },
+          ...(store.lastRejected ? [{ id: "inbox-undo-reject", label: "Undo reject", run: () => store.undoReject() }] : []),
+        ]
+      : []),
+    ...(store.inboxOn
+      ? [{ id: "inbox-rejected", label: `Rejected songs (${store.inboxRejected})…`, run: () => store.openRejected() }]
+      : []),
     { id: "open-xml", label: "Open rekordbox XML…", keys: "⌘O", run: () => store.pickXml() },
     {
       id: "add-songs",

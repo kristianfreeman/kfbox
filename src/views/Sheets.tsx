@@ -413,3 +413,37 @@ export function UsbSheet({ store }: { store: Store }) {
     </Sheet>
   );
 }
+
+/** The songs rejected from the Inbox, newest first, each with a way back in. */
+export function RejectedSheet({ store }: { store: Store }) {
+  const songs = [...store.rejectedSongs].reverse();
+  return (
+    <Sheet store={store} title="Rejected">
+      <p className="faint">
+        Rejected songs stay out of the Inbox, under any name the NAS gives them. Their files are left where they are. Restore one to see it
+        in the Inbox again.
+      </p>
+      {songs.length === 0 ? (
+        <p>Nothing is rejected.</p>
+      ) : (
+        <>
+          <ul className="report rejected-list" aria-label="Rejected songs">
+            {songs.map((song) => (
+              <li key={song.path}>
+                <span>
+                  {song.title}
+                  {song.artist && <span className="faint"> · {song.artist}</span>}
+                </span>
+                <span className="path faint">{song.path}</span>
+                <button onClick={() => void store.restoreRejected([song.path])}>Restore</button>
+              </li>
+            ))}
+          </ul>
+          <div className="actions-row">
+            <button onClick={() => void store.restoreRejected(songs.map((s) => s.path))}>Restore all {songs.length}</button>
+          </div>
+        </>
+      )}
+    </Sheet>
+  );
+}

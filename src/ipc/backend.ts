@@ -11,6 +11,7 @@ import type {
   Inbox,
   InboxSettings,
   MusicStatus,
+  Rejected,
   LibraryChange,
   Listing,
   PlayerTick,
@@ -78,6 +79,11 @@ export interface Backend {
   analyseInbox(path: string): Promise<Analysis>;
   /** Copies Inbox songs into the library folder as `<Artist>/<Artist> - <Title>`, and imports the copies, analysed and cued. */
   addFromInbox(paths: string[]): Promise<ImportReport>;
+  /** Rejects Inbox songs: out of the Inbox for good, under any name; the files are never touched. */
+  rejectFromInbox(paths: string[]): Promise<Rejected[]>;
+  /** Puts rejected songs back in the Inbox, by the path they were rejected at. */
+  restoreToInbox(paths: string[]): Promise<number>;
+  rejectedFromInbox(): Promise<Rejected[]>;
   /** Calls back when songs come, go or change in the Inbox folder, or it's mounted or unmounted. */
   onInboxChanged(listener: () => void): void;
   /** How Music's DJ library stands against the library folder, without asking Music. */
