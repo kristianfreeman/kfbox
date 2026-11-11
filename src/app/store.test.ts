@@ -99,7 +99,7 @@ describe("Store", () => {
     expect(store.rows).toHaveLength(6);
   });
 
-  it("sorts up, then down, then back to the list's order", async () => {
+  it("sorts by any column, the other way on a second click, and each table keeps its own", async () => {
     const store = await ready();
     const titles = () => store.rows.map((e) => e.row.title);
     const original = titles();
@@ -107,8 +107,28 @@ describe("Store", () => {
     expect(store.rows.map((e) => e.row.bpm)).toEqual([128, 130, 132, 134, 136, 138]);
     store.sortBy("bpm");
     expect(store.rows.map((e) => e.row.bpm)).toEqual([138, 136, 134, 132, 130, 128]);
-    store.sortBy("bpm");
+    // The newest first, the first time.
+    store.sortBy("added");
+    expect(store.sort).toEqual({ column: "added", descending: true });
+    expect(store.rows.map((e) => e.row.added)).toEqual([...store.rows.map((e) => e.row.added)].sort().reverse());
+    // Keys go round the Camelot wheel, and cues by how many.
+    store.sortBy("key");
+    expect(store.sort).toEqual({ column: "key", descending: false });
+    store.sortBy("cues");
+    expect(store.sort?.descending).toBe(true);
+    // The list's own order again, from the header's menu.
+    store.setSort(null);
     expect(titles()).toEqual(original);
+
+    // Another table has its own, and this one's comes back with it; so does a new launch.
+    store.sortBy("title");
+    await store.chooseSmart("recent");
+    expect(store.sort).toBeNull();
+    await store.chooseSmart("all");
+    expect(store.sort).toEqual({ column: "title", descending: false });
+    const again = await ready();
+    expect(again.sort).toEqual({ column: "title", descending: false });
+    expect(again.rows.map((e) => e.row.title)).toEqual([...original].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())));
   });
 
   it("moves the selection through what's on screen and stops at the ends", async () => {

@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { LogicalPosition } from "@tauri-apps/api/dpi";
+import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu } from "@tauri-apps/api/menu";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open, save } from "@tauri-apps/plugin-dialog";
 
@@ -15,6 +17,7 @@ import type {
   Inbox,
   InboxSettings,
   LibraryChange,
+  MenuEntry,
   MusicStatus,
   Rejected,
   Listing,
@@ -31,6 +34,30 @@ import type {
 } from "./types";
 
 const XML_FILTER = [{ name: "rekordbox XML", extensions: ["xml"] }];
+
+/** How long a context menu's resources are kept after it closes, for an action still on its way. */
+const MENU_KEPT_MS = 5000;
+
+/** A context menu's items as Tauri's, each calling `choose` with its ID when picked. */
+async function menuItems(
+  entries: MenuEntry[],
+  choose: (id: string) => void,
+): Promise<(MenuItem | CheckMenuItem | PredefinedMenuItem | Submenu)[]> {
+  return Promise.all(
+    entries.map(async (entry) => {
+      if ("separator" in entry) return PredefinedMenuItem.new({ item: "Separator" });
+      if ("items" in entry)
+        return Submenu.new({ text: entry.label, enabled: entry.enabled ?? true, items: await menuItems(entry.items, choose) });
+      const options = {
+        id: `context:${entry.id}:${Math.random()}`,
+        text: entry.label,
+        enabled: entry.enabled ?? true,
+        action: () => choose(entry.id),
+      };
+      return entry.checked === undefined ? MenuItem.new(options) : CheckMenuItem.new({ ...options, checked: entry.checked });
+    }),
+  );
+}
 
 export const tauriBackend: Backend = {
   loadRules: () => invoke<string>("load_rules"),
@@ -136,6 +163,12 @@ export const tauriBackend: Backend = {
   },
   nativeMenu: true,
   sidebarShown: (shown) => invoke("sidebar_shown", { shown }),
+  contextMenu: async (entries, x, y, choose) => {
+    const menu = await Menu.new({ items: await menuItems(entries, choose) });
+    await menu.popup(new LogicalPosition(x, y));
+    setTimeout(() => void menu.close().catch(() => undefined), MENU_KEPT_MS);
+  },
+  revealInFinder: (path) => invoke("reveal_in_finder", { path }),
   smokeMode: () => invoke<boolean>("smoke_mode"),
   reportError: (text) => invoke("report_error", { text }),
   smokeDone: (ok, detail) => invoke("smoke_done", { ok, detail }),

@@ -832,6 +832,85 @@ describe("App", () => {
     store.setMetronomeLevel(1);
   });
 
+  it("right-clicking a row selects it and offers what fits it, in a native menu", async () => {
+    const store = await open();
+    const backend = store.backend as ReturnType<typeof mockBackend>;
+    fireEvent.contextMenu(grid().getByText("Paper Engine"), { clientX: 40, clientY: 90 });
+    expect(store.current?.row.title).toBe("Paper Engine");
+    expect(backend.menuLabels()).toEqual([
+      "Play",
+      "Add to Queue",
+      "-",
+      "Apply Rules",
+      "Add to Playlist ›",
+      "Rating ›",
+      "-",
+      "Reveal in Finder",
+    ]);
+    backend.pick("Rating › ★★★");
+    await waitFor(() => expect(store.current?.row.rating).toBe(3));
+    fireEvent.contextMenu(grid().getByText("Paper Engine"));
+    backend.pick("Add to Playlist › Warm up");
+    await waitFor(() => expect(store.playlists.find((p) => p.path === "Warm up")?.count).toBe(4));
+    fireEvent.contextMenu(grid().getByText("Paper Engine"));
+    backend.pick("Reveal in Finder");
+    expect(backend.calls).toContain("reveal /music/Paper Engine.mp3");
+
+    // The header's: the columns, ticked, and the list's own order.
+    fireEvent.contextMenu(screen.getByRole("columnheader", { name: "BPM" }));
+    expect(backend.menuLabels()).toContain("Genre");
+    backend.pick("Genre");
+    expect(await screen.findByRole("columnheader", { name: "Genre" })).toBeTruthy();
+
+    // A playlist's, in the sidebar.
+    const sidebar = within(screen.getByRole("navigation", { name: "Library" }));
+    fireEvent.contextMenu(sidebar.getByRole("button", { name: /Warm up/ }));
+    backend.pick("Show Playlist");
+    await waitFor(() => expect(store.chosenPath).toBe("Warm up"));
+
+    // The deck's, and a cue pad's.
+    fireEvent.contextMenu(screen.getByRole("region", { name: /Track|Deck/ }));
+    backend.pick("Metronome");
+    expect(store.metronome).toBe(true);
+    const pad = await waitFor(() => {
+      const found = document.querySelector(".cue-pad:not(.empty)");
+      if (!found) throw new Error("no cue pad yet");
+      return found as HTMLElement;
+    });
+    fireEvent.contextMenu(pad);
+    expect(backend.menuLabels()).toEqual(["Play from Here", "Move the Playhead Here", "-", "Delete Cue"]);
+  });
+
+  it("the Inbox's rows say when each song arrived, sort by any column, and have their own menu", async () => {
+    const store = await open();
+    const backend = store.backend as ReturnType<typeof mockBackend>;
+    await store.chooseSmart("inbox");
+    await waitFor(() => expect(store.entries.every((e) => !e.busy && e.applied)).toBe(true));
+    const added = [...document.querySelectorAll(".rows .row .c-added")].map((c) => c.textContent);
+    expect(added).toHaveLength(3);
+    for (const text of added) expect(text).toMatch(/^\d{1,2} Nov 2026, \d\d:\d\d$/);
+    // Newest arrival first, then the other way; the library's own table keeps its order.
+    fireEvent.click(screen.getByRole("columnheader", { name: "Added" }));
+    expect(store.rows.map((e) => e.row.title)).toEqual(["Bird in a Cage", "Dobermann (Original Mix)", "Lizard Lurker"]);
+    fireEvent.click(screen.getByRole("columnheader", { name: "Added ↓" }));
+    expect(store.rows[0]?.row.title).toBe("Lizard Lurker");
+    fireEvent.click(screen.getByRole("columnheader", { name: "Fit" }));
+    expect(store.rows.map((e) => e.djq?.score)).toEqual([0.86, 0.71, 0.64]);
+    await store.chooseSmart("all");
+    expect(store.sort).toBeNull();
+    await store.chooseSmart("inbox");
+    expect(store.sort).toEqual({ column: "fit", descending: true });
+
+    fireEvent.contextMenu(grid().getByText("Lizard Lurker"));
+    expect(backend.menuLabels()).toEqual(["Play", "-", "Add to the Library", "Reject", "-", "Reveal in Finder", "Rejected Songs…"]);
+    backend.pick("Reject");
+    await waitFor(() => expect(store.counts.inbox).toBe(2));
+    const sidebar = within(screen.getByRole("navigation", { name: "Library" }));
+    fireEvent.contextMenu(sidebar.getByRole("button", { name: /Inbox/ }));
+    backend.pick("Rejected Songs (1)…");
+    expect(await screen.findByRole("list", { name: "Rejected songs" })).toBeTruthy();
+  });
+
   it("clicks select, double clicks open, and headers sort", async () => {
     const store = await open();
     fireEvent.click(grid().getByText("Paper Engine"));

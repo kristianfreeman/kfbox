@@ -29,8 +29,9 @@ import type {
   UsbReport,
   WizardTurn,
 } from "../ipc/types";
-import { fileName } from "../lib/format";
+import { camelot, fileName } from "../lib/format";
 import { CUE_PULL_PT, snapTime, type Snapped } from "../lib/snap";
+import { contextMenu, type Item } from "./menus";
 import { Player } from "./player";
 
 const AUDIO = ["mp3", "wav", "aif", "aiff", "flac", "m4a", "mp4", "aac"];
@@ -91,18 +92,34 @@ export interface Activity {
 }
 
 /** The table's columns a person can show or hide. Title is always there. */
-export type ColumnId = "artist" | "bpm" | "key" | "time" | "genre" | "rating" | "cues";
+export type ColumnId = "artist" | "bpm" | "key" | "time" | "genre" | "added" | "rating" | "cues";
 export const COLUMN_LABELS: Record<ColumnId, string> = {
   artist: "Artist",
   bpm: "BPM",
   key: "Key",
   time: "Time",
   genre: "Genre",
+  added: "Added",
   rating: "Rating",
   cues: "Cues",
 };
-const DEFAULT_COLUMNS: ColumnId[] = ["artist", "bpm", "key", "time", "rating", "cues"];
+const DEFAULT_COLUMNS: ColumnId[] = ["artist", "bpm", "key", "time", "added", "rating", "cues"];
 const COLUMNS_KEY = "kfbox.columns";
+/** Set once Added has been put among columns chosen before it existed. */
+const ADDED_COLUMN_KEY = "kfbox.columns.added";
+/** Each table's sort, by its list: a playlist's path, or `smart:` and the library's own list. */
+const SORTS_KEY = "kfbox.sorts";
+
+/** The columns kept from last time, with Added, which came later, shown once. */
+function storedColumns(): ColumnId[] {
+  const columns = stored<ColumnId[]>(COLUMNS_KEY, DEFAULT_COLUMNS);
+  if (columns.includes("added") || stored(ADDED_COLUMN_KEY, false)) return columns;
+  keep(ADDED_COLUMN_KEY, true);
+  const order = Object.keys(COLUMN_LABELS) as ColumnId[];
+  const withAdded = order.filter((c) => c === "added" || columns.includes(c));
+  keep(COLUMNS_KEY, withAdded);
+  return withAdded;
+}
 const FOLDERS_KEY = "kfbox.collapsed";
 const SIDEBAR_KEY = "kfbox.sidebar";
 /** Where the deck's snapping, on or off, is kept. */
@@ -171,17 +188,38 @@ export function importSummary({ imported, already, duplicates, problems }: Impor
 
 const isRecent = (row: TrackRow, now: number) => row.added !== "" && now - Date.parse(row.added) <= RECENT_DAYS * 86_400_000;
 
-export type SortColumn = "title" | "artist" | "bpm" | "key" | "time" | "genre" | "rating";
+export type SortColumn = "title" | "artist" | "bpm" | "key" | "time" | "genre" | "added" | "rating" | "cues" | "fit";
 
-const SORT_VALUE: Record<SortColumn, (row: TrackRow) => string | number> = {
-  rating: (row) => row.rating,
-  title: (row) => row.title.toLowerCase(),
-  artist: (row) => row.artist.toLowerCase(),
-  bpm: (row) => row.bpm,
-  key: (row) => row.key,
-  time: (row) => row.duration_secs,
-  genre: (row) => row.genre.toLowerCase(),
+export interface Sort {
+  column: SortColumn;
+  descending: boolean;
+}
+
+/** A key's place on the Camelot wheel, 1A to 12B, for sorting; unknown keys after. */
+function wheel(key: string): number {
+  const found = /^(\d+)([AB])$/.exec(camelot(key));
+  return found ? Number(found[1]) * 2 + (found[2] === "B" ? 1 : 0) : 99;
+}
+
+/** How many cues a row shows: its own, or for an Inbox song the rules'. */
+const cueCount = (entry: Entry) => (entry.inbox ? (entry.applied?.cues.length ?? 0) : entry.row.hot.length + entry.row.memory);
+
+const SORT_VALUE: Record<SortColumn, (entry: Entry) => string | number> = {
+  rating: ({ row }) => row.rating,
+  title: ({ row }) => row.title.toLowerCase(),
+  artist: ({ row }) => row.artist.toLowerCase(),
+  bpm: ({ row }) => row.bpm,
+  key: (entry) => wheel(entry.analysis?.camelot ?? entry.row.key),
+  time: ({ row }) => row.duration_secs,
+  genre: ({ row }) => row.genre.toLowerCase(),
+  // Dates as given sort as they read: YYYY-MM-DD, or a UTC time after it.
+  added: ({ row }) => row.added,
+  cues: cueCount,
+  fit: (entry) => entry.djq?.score ?? -1,
 };
+
+/** Columns whose first click puts the most first: the newest, best rated, most cued, best fit. */
+const MOST_FIRST: SortColumn[] = ["added", "rating", "cues", "fit"];
 
 const haystack = ({ title, artist, album, genre, key }: TrackRow) => `${title} ${artist} ${album} ${genre} ${key}`.toLowerCase();
 
@@ -253,7 +291,9 @@ export class Store {
   /** The last write landed, and nothing has happened since. */
   justSaved = false;
   /** The table's shown columns. */
-  columns: ColumnId[] = stored(COLUMNS_KEY, DEFAULT_COLUMNS);
+  columns: ColumnId[] = storedColumns();
+  /** Each table's sort, kept between launches. */
+  private sorts: Record<string, Sort> = stored(SORTS_KEY, {});
   /** Playlist folders folded shut in the sidebar, by path. */
   collapsed: string[] = stored(FOLDERS_KEY, []);
   /** How many tracks each kfbox stick is behind the library by (added, or with new cues), by drive path. */
@@ -276,7 +316,15 @@ export class Store {
   wizardTurn: WizardTurn | null = null;
   wizardError = "";
   query = "";
-  sort: { column: SortColumn; descending: boolean } | null = null;
+  /** Which table is on screen, for its own sort: a playlist by path, or one of the library's own lists. */
+  private get table(): string {
+    return this.chosenPath ?? `smart:${this.smart}`;
+  }
+
+  /** The sort of the table on screen; none is the list's own order. */
+  get sort(): Sort | null {
+    return this.sorts[this.table] ?? null;
+  }
   /** Whether the track view is docked open under the table. */
   trackOpen = storedTrackOpen();
   /** The whole of the selected track, while the track view is open. */
@@ -526,7 +574,7 @@ export class Store {
       const value = SORT_VALUE[this.sort.column];
       const direction = this.sort.descending ? -1 : 1;
       rows = [...rows].sort((a, b) => {
-        const [x, y] = [value(a.row), value(b.row)];
+        const [x, y] = [value(a), value(b)];
         return (x < y ? -1 : x > y ? 1 : 0) * direction;
       });
     }
@@ -544,11 +592,20 @@ export class Store {
     this.changed();
   }
 
-  /** Sorts by a column: ascending, then descending, then back to the list's own order. */
+  /** Sorts the table on screen by a column, and again the other way on the next click. Each table keeps its own. */
   sortBy(column: SortColumn) {
-    if (this.sort?.column !== column) this.sort = { column, descending: false };
-    else if (!this.sort.descending) this.sort = { column, descending: true };
-    else this.sort = null;
+    const now = this.sort;
+    const descending = now?.column === column ? !now.descending : MOST_FIRST.includes(column);
+    this.setSort({ column, descending });
+  }
+
+  /** Sets the table on screen's sort, or with none goes back to the list's own order. */
+  setSort(sort: Sort | null) {
+    const sorts = { ...this.sorts };
+    if (sort) sorts[this.table] = sort;
+    else delete sorts[this.table];
+    this.sorts = sorts;
+    keep(SORTS_KEY, sorts);
     this.refreshRows();
     this.changed();
   }
@@ -687,6 +744,28 @@ export class Store {
     } catch {
       // The overview still draws, just coarser.
     }
+  }
+
+  /** Plays the selected track from a time, loading it if it isn't loaded. */
+  playFrom(secs: number) {
+    const entry = this.current;
+    if (!entry?.path) return;
+    if (this.player.key !== entry.key) {
+      void this.player.load(entry, true, secs);
+      return;
+    }
+    void this.player.seek(secs).then(() => (this.player.playing ? undefined : this.player.toggle()));
+  }
+
+  /** Shows a native context menu at a point in the window, and runs the item picked. */
+  showMenu(items: Item[], x: number, y: number) {
+    const menu = contextMenu(items);
+    void this.backend.contextMenu(menu.entries, x, y, (id) => void menu.run.get(id)?.()).catch((e) => this.setStatus(String(e)));
+  }
+
+  /** Shows a file or folder in the Finder. */
+  revealInFinder(path: string) {
+    if (path) void this.backend.revealInFinder(path).catch((e) => this.setStatus(String(e)));
   }
 
   /** The deck's play button: plays or pauses the selected track, loading it if something else is loaded. */

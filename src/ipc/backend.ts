@@ -10,6 +10,7 @@ import type {
   ImportReport,
   Inbox,
   InboxSettings,
+  MenuEntry,
   MusicStatus,
   Rejected,
   LibraryChange,
@@ -165,6 +166,10 @@ export interface Backend {
   perfWindow(shown: boolean): Promise<void>;
   /** Ends the perf run: the app quits. */
   perfDone(): Promise<void>;
+  /** Shows a native context menu at a point in the window; `choose` gets the ID of the item picked, if one is. */
+  contextMenu(entries: MenuEntry[], x: number, y: number, choose: (id: string) => void): Promise<void>;
+  /** Shows a file in the Finder, selected. */
+  revealInFinder(path: string): Promise<void>;
   /** Tells the menu bar whether the sidebar shows, so View says Hide or Show Sidebar. */
   sidebarShown(shown: boolean): Promise<void>;
   /** Calls back with the ID of each kfbox item chosen from the menu bar. */

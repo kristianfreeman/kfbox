@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type UIEvent } from "react";
 
-import { Check, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 
-import { COLUMN_LABELS, type ColumnId, type Entry, type SortColumn, type Store } from "../app/store";
-import { bpmText, camelot, cueColour, duration, SLOT_COLOURS } from "../lib/format";
+import { headerMenu, rowMenu } from "../app/menus";
+import { type ColumnId, type Entry, type SortColumn, type Store } from "../app/store";
+import { addedText, bpmText, camelot, cueColour, duration, SLOT_COLOURS } from "../lib/format";
 
 const ROW_HEIGHT = 32;
 /** The sticky header row's height, part of the scroll. */
@@ -32,6 +33,7 @@ const COLUMNS: { id: SortColumn; label: string; width: string; column?: ColumnId
   { id: "key", label: "Key", width: "44px", column: "key" },
   { id: "time", label: "Time", width: "48px", column: "time" },
   { id: "genre", label: "Genre", width: "minmax(80px, 1fr)", column: "genre" },
+  { id: "added", label: "Added", width: "minmax(92px, 132px)", column: "added" },
   { id: "rating", label: "Rating", width: "68px", column: "rating" },
 ];
 const CUES_WIDTH = "92px";
@@ -109,49 +111,22 @@ function Stars({ rating }: { rating: number }) {
 }
 
 /** The columns' menu, from right-clicking the header: tick what shows. */
-function ColumnMenu({ store, at, close }: { store: Store; at: { x: number; y: number }; close: () => void }) {
-  const menu = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    menu.current?.querySelector("button")?.focus();
-    const away = (event: Event) => {
-      if (!menu.current?.contains(event.target as Node)) close();
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
-    };
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("mousedown", away);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [close]);
-  return (
-    <div ref={menu} className="menu floating" role="menu" aria-label="Columns" style={{ left: at.x, top: at.y }}>
-      {(Object.keys(COLUMN_LABELS) as ColumnId[]).map((id) => {
-        const on = store.columns.includes(id);
-        return (
-          <button key={id} role="menuitemcheckbox" aria-checked={on} onClick={() => store.toggleColumn(id)}>
-            <span className="tick">{on && <Check size={13} strokeWidth={2} aria-hidden="true" />}</span>
-            {COLUMN_LABELS[id]}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 export function TrackTable({ store }: { store: Store }) {
   const box = useRef<HTMLDivElement>(null);
   const [scroll, setScroll] = useState({ top: 0, height: FALLBACK_HEIGHT });
-  const [chooser, setChooser] = useState<{ x: number; y: number } | null>(null);
   const { rows, selected, sort, player } = store;
   // Rating shows once any track in the list has one: an empty column is noise.
   const rated = rows.some((e) => e.row.rating > 0);
   const shown = COLUMNS.filter((c) => !c.column || (store.columns.includes(c.column) && (c.id !== "rating" || rated)));
   const cues = store.columns.includes("cues");
   const fit = store.inboxShown;
-  const template = [...shown.map((c) => c.width), ...(fit ? [FIT_WIDTH] : []), ...(cues ? [CUES_WIDTH] : [])].join(" ");
+  // Fit shows in the Inbox, before Cues; both sort like any column.
+  const headers: { id: SortColumn; label: string; width: string; title?: string }[] = [
+    ...shown,
+    ...(fit ? [{ id: "fit" as const, label: "Fit", width: FIT_WIDTH, title: "djq's score and fit" }] : []),
+    ...(cues ? [{ id: "cues" as const, label: "Cues", width: CUES_WIDTH }] : []),
+  ];
+  const template = headers.map((c) => c.width).join(" ");
 
   const measure = (element: HTMLDivElement) => setScroll({ top: element.scrollTop, height: element.clientHeight || FALLBACK_HEIGHT });
   // The grid only exists once there are tracks, so the observers attach then, not on first mount. Watching the
@@ -225,6 +200,12 @@ export function TrackTable({ store }: { store: Store }) {
         return row.genre;
       case "rating":
         return <Stars rating={row.rating} />;
+      case "added":
+        return addedText(row.added);
+      case "fit":
+        return <Fit entry={entry} />;
+      case "cues":
+        return <Cues entry={entry} />;
     }
   };
 
@@ -246,15 +227,16 @@ export function TrackTable({ store }: { store: Store }) {
         aria-rowindex={1}
         onContextMenu={(event) => {
           event.preventDefault();
-          setChooser({ x: event.clientX, y: event.clientY });
+          store.showMenu(headerMenu(store), event.clientX, event.clientY);
         }}
       >
-        {shown.map(({ id, label }) => (
+        {headers.map(({ id, label, title }) => (
           <button
             key={id}
             className={`c-${id}`}
             role="columnheader"
             tabIndex={-1}
+            title={title}
             aria-sort={sort?.column === id ? (sort.descending ? "descending" : "ascending") : "none"}
             onClick={() => store.sortBy(id)}
           >
@@ -262,18 +244,7 @@ export function TrackTable({ store }: { store: Store }) {
             {sort?.column === id && (sort.descending ? " ↓" : " ↑")}
           </button>
         ))}
-        {fit && (
-          <span className="c-fit" role="columnheader" title="djq's score and fit">
-            Fit
-          </span>
-        )}
-        {cues && (
-          <span className="c-cues" role="columnheader">
-            Cues
-          </span>
-        )}
       </div>
-      {chooser && <ColumnMenu store={store} at={chooser} close={() => setChooser(null)} />}
       {rows.length === 0 && <p className="no-match">{store.query ? `Nothing matches “${store.query}”.` : "Nothing here."}</p>}
       <div className="rows" style={{ height: rows.length * ROW_HEIGHT }}>
         {rows.slice(first, last).map((entry, offset) => {
@@ -293,22 +264,18 @@ export function TrackTable({ store }: { store: Store }) {
                 store.openTrack();
                 store.playSelected();
               }}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                // As in the Finder, the row clicked is the one the menu acts on.
+                store.select(entry.key);
+                store.showMenu(rowMenu(store, entry), event.clientX, event.clientY);
+              }}
             >
-              {shown.map(({ id }) => (
+              {headers.map(({ id }) => (
                 <span key={id} className={`c-${id}`} role="gridcell">
                   {cell(entry, id)}
                 </span>
               ))}
-              {fit && (
-                <span className="c-fit" role="gridcell">
-                  <Fit entry={entry} />
-                </span>
-              )}
-              {cues && (
-                <span className="c-cues" role="gridcell">
-                  <Cues entry={entry} />
-                </span>
-              )}
             </div>
           );
         })}

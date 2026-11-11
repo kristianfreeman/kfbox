@@ -237,6 +237,32 @@ pub fn signature(folder: &Path) -> Option<u64> {
     Some(hash.finish())
 }
 
+/// When a file arrived where it is, as UTC `YYYY-MM-DDTHH:MM:SSZ`: its
+/// creation time, or its modified time where the disk keeps none. Empty if
+/// neither can be read.
+fn arrived(path: &Path) -> String {
+    let Ok(meta) = std::fs::metadata(path) else { return String::new() };
+    meta.created().or_else(|_| meta.modified()).ok().map(utc).unwrap_or_default()
+}
+
+/// A time as UTC `YYYY-MM-DDTHH:MM:SSZ`.
+fn utc(time: std::time::SystemTime) -> String {
+    let secs = time.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let days = i64::try_from(secs / 86_400).unwrap_or(0);
+    let rest = secs % 86_400;
+    // Howard Hinnant's days-to-civil, for the Gregorian calendar.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let day_of_era = z.rem_euclid(146_097);
+    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted + 2) / 5 + 1;
+    let month = if shifted < 10 { shifted + 3 } else { shifted - 9 };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", rest / 3600, rest % 3600 / 60, rest % 60)
+}
+
 fn listing_name(folder: &str) -> String {
     format!("inbox:{folder}")
 }
@@ -378,7 +404,7 @@ impl Session {
                     .map(|t| t.duration_secs)
                     .or_else(|| said.map(|s| s.length_secs).filter(|s| *s > 0.0))
                     .unwrap_or(secs),
-                added: String::new(),
+                added: arrived(&file),
                 hot: String::new(),
                 memory: 0,
                 missing: false,
@@ -517,6 +543,14 @@ mod tests {
             (lib.join(UNKNOWN_ARTIST), "Unknown Artist - 01 Kameliia - Bird in a Cage.mp3".to_owned())
         );
         assert_eq!(file_name_safe("..hidden. "), "hidden");
+    }
+
+    #[test]
+    fn times_are_utc_dates() {
+        let at = |secs: u64| utc(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs));
+        assert_eq!(at(0), "1970-01-01T00:00:00Z");
+        assert_eq!(at(951_782_400), "2000-02-29T00:00:00Z");
+        assert_eq!(at(1_794_404_096), "2026-11-11T13:34:56Z");
     }
 
     #[test]

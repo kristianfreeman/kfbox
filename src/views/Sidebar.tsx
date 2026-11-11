@@ -14,7 +14,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { sidebarMenu, type SidebarTarget } from "../app/menus";
 import { SMART_LABELS, type Smart, type Store } from "../app/store";
+import type { MouseEvent } from "react";
 import type { PlaylistItem } from "../ipc/types";
 import { stickLine } from "./Sheets";
 
@@ -39,6 +41,10 @@ function hidden(playlist: PlaylistItem, collapsed: string[]): boolean {
 export function Sidebar({ store, away = false }: { store: Store; away?: boolean }) {
   const onTracks = store.view === "tracks";
   const lists = LISTS.filter((list) => list.always || store.counts[list.id] > 0);
+  const menu = (target: SidebarTarget) => (event: MouseEvent) => {
+    event.preventDefault();
+    store.showMenu(sidebarMenu(store, target), event.clientX, event.clientY);
+  };
   return (
     <nav className="sidebar" aria-label="Library" aria-hidden={away || undefined} inert={away || undefined}>
       <h2>Library</h2>
@@ -48,6 +54,7 @@ export function Sidebar({ store, away = false }: { store: Store; away?: boolean 
           className={warn ? "source warn" : "source"}
           aria-current={onTracks && store.chosenPath === null && store.smart === id}
           onClick={() => void store.chooseSmart(id)}
+          onContextMenu={menu({ kind: "smart", smart: id })}
         >
           <Icon {...ICON} />
           <span className="name">{SMART_LABELS[id]}</span>
@@ -60,6 +67,7 @@ export function Sidebar({ store, away = false }: { store: Store; away?: boolean 
           aria-current={onTracks && store.inboxShown}
           title={store.inboxSettings?.folder ?? undefined}
           onClick={() => void store.chooseSmart("inbox")}
+          onContextMenu={menu({ kind: "inbox" })}
         >
           <Inbox {...ICON} />
           <span className="name">{SMART_LABELS.inbox}</span>
@@ -83,6 +91,7 @@ export function Sidebar({ store, away = false }: { store: Store; away?: boolean 
                 key={playlist.path}
                 aria-expanded={!shut}
                 onClick={() => store.toggleFolder(playlist.path)}
+                onContextMenu={menu({ kind: "folder", playlist })}
               >
                 <Chevron size={12} strokeWidth={2} aria-hidden="true" className="chevron" />
                 <Folder {...ICON} />
@@ -98,6 +107,7 @@ export function Sidebar({ store, away = false }: { store: Store; away?: boolean 
               key={playlist.path}
               aria-current={onTracks && store.chosenPath === playlist.path}
               onClick={() => void store.choose(playlist)}
+              onContextMenu={menu({ kind: "playlist", playlist })}
             >
               <span className="chevron-space" />
               <Icon {...ICON} />
@@ -115,6 +125,7 @@ export function Sidebar({ store, away = false }: { store: Store; away?: boolean 
             className="source device"
             title={`${drive.path} · ${stickLine(drive)}`}
             onClick={() => void store.openUsb(drive)}
+            onContextMenu={menu({ kind: "drive", drive })}
           >
             <Usb {...ICON} />
             <span className="name">

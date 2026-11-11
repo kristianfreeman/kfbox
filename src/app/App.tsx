@@ -289,7 +289,13 @@ export function App({ store: source }: { store: Store }) {
   }, [source]);
 
   return (
-    <div className={["app", store.backend.nativeMenu ? "native" : "", store.sidebarOpen ? "" : "no-sidebar"].filter(Boolean).join(" ")}>
+    <div
+      className={["app", store.backend.nativeMenu ? "native" : "", store.sidebarOpen ? "" : "no-sidebar"].filter(Boolean).join(" ")}
+      onContextMenu={(event) => {
+        // Where kfbox has no menu of its own, none: not the web view's Reload and Inspect. Text fields keep theirs.
+        if (!(event.target as HTMLElement).closest("input, textarea")) event.preventDefault();
+      }}
+    >
       <header className="top" data-tauri-drag-region>
         <div className="top-left" data-tauri-drag-region>
           <div className="top-lead" data-tauri-drag-region>

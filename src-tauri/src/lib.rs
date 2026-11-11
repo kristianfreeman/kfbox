@@ -182,6 +182,15 @@ async fn import_files<R: Runtime>(paths: Vec<String>, app: AppHandle<R>) -> Resu
     Ok(report)
 }
 
+/// Shows a file in the Finder, selected, as a context menu's Reveal in Finder asks.
+#[tauri::command]
+fn reveal_in_finder(path: String) -> Result<(), String> {
+    if !std::path::Path::new(&path).exists() {
+        return Err(format!("{path} isn't there"));
+    }
+    std::process::Command::new("/usr/bin/open").arg("-R").arg(&path).status().map_err(|e| e.to_string()).map(|_| ())
+}
+
 /// Points missing tracks at files of the same name in a folder.
 #[tauri::command]
 async fn relocate_missing<R: Runtime>(folder: String, app: AppHandle<R>) -> Result<Saved, String> {
@@ -297,6 +306,7 @@ pub fn commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         inbox::reject_from_inbox,
         inbox::restore_to_inbox,
         inbox::rejected_from_inbox,
+        reveal_in_finder,
         music::music_status,
         music::music_approve,
         music::music_resume,

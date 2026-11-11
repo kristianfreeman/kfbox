@@ -363,3 +363,9 @@ export interface MusicStatus {
   added: number;
   note: string;
 }
+
+/** An item of a native context menu: a command, a tick-able one, a separator, or a submenu. */
+export type MenuEntry =
+  | { id: string; label: string; enabled?: boolean; checked?: boolean }
+  | { separator: true }
+  | { label: string; items: MenuEntry[]; enabled?: boolean };

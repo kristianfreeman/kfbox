@@ -1,6 +1,7 @@
 import { Ellipsis, Magnet, Metronome, Minus, Pause, Play, Plus, Repeat, SkipBack, SkipForward, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 
+import { cueMenu, deckMenu } from "../app/menus";
 import { METRONOME_LEVELS, type Entry, type Store } from "../app/store";
 import { drawStrip, ZoomedWave, type View } from "../canvas/waveform";
 import type { Cue, Track } from "../ipc/types";
@@ -212,6 +213,8 @@ function Overview({ store, track, cues, focus, span }: { store: Store; track: Tr
       aria-valuemax={Math.round(track.duration_secs)}
       aria-valuenow={0}
       onPointerDown={(event) => {
+        // A right click is the deck's menu, not a seek.
+        if (event.button !== 0) return;
         capture(event);
         drag.current = { x: event.clientX, moved: false };
         land(event);
@@ -318,7 +321,7 @@ function Zoomed({
   };
 
   /** The saved cue whose flag is under the pointer, along the top of the waveform. */
-  const flagAt = (event: PointerEvent<HTMLDivElement>): Cue | undefined => {
+  const flagAt = (event: MouseEvent<HTMLDivElement>): Cue | undefined => {
     const rect = event.currentTarget.getBoundingClientRect();
     if (event.clientY - rect.top > FLAG_BAND) return undefined;
     const x = event.clientX - rect.left;
@@ -328,6 +331,7 @@ function Zoomed({
   };
 
   const onDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
     capture(event);
     setHolding(true);
     const flag = flagAt(event);
@@ -390,7 +394,22 @@ function Zoomed({
   };
 
   return (
-    <div ref={surface} className="deck-wave" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+    <div
+      ref={surface}
+      className="deck-wave"
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+      onContextMenu={(event) => {
+        // A cue's flag has its own menu; the rest of the waveform has the deck's.
+        const flag = flagAt(event);
+        if (!flag) return;
+        event.preventDefault();
+        event.stopPropagation();
+        store.showMenu(cueMenu(store, flag), event.clientX, event.clientY);
+      }}
+    >
       <canvas ref={canvas} aria-label="Waveform with cues" />
       <div className={focus.here ? "playhead" : "playhead idle"} ref={line} />
       <div className="snap-flash centred" ref={mark} />
@@ -460,6 +479,13 @@ function CueRow({ store, entry, track, cues, here }: { store: Store; entry: Entr
             <li
               key={slot}
               className={cue ? "cue-pad" : "cue-pad empty"}
+              onContextMenu={(event) => {
+                if (!cue) return;
+                event.preventDefault();
+                event.stopPropagation();
+                store.selectCue(cue.id);
+                store.showMenu(cueMenu(store, cue), event.clientX, event.clientY);
+              }}
               aria-selected={!!cue && cue.id !== null && cue.id === store.selectedCue}
               title={cue ? undefined : `Empty: Shift-${letter} sets it at the playhead`}
               onClick={() => {
@@ -632,7 +658,16 @@ export function Deck({ store }: { store: Store }) {
   const playing = here && player.playing;
 
   return (
-    <section className={open ? "deck" : "deck folded"} aria-label={open ? "Track" : "Deck"}>
+    <section
+      className={open ? "deck" : "deck folded"}
+      aria-label={open ? "Track" : "Deck"}
+      onContextMenu={(event) => {
+        // Text fields keep the system's own menu, for cut, copy and paste.
+        if ((event.target as HTMLElement).closest("input, textarea")) return;
+        event.preventDefault();
+        store.showMenu(deckMenu(store), event.clientX, event.clientY);
+      }}
+    >
       <header className="deck-head">
         <div className="transport" role="group" aria-label="Player">
           <button aria-label="Back to start" disabled={!here} onMouseDown={noFocus} onClick={() => void player.restart()}>

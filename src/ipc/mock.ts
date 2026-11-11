@@ -14,6 +14,7 @@ import type {
   ImportReport,
   InboxFile,
   InboxSettings,
+  MenuEntry,
   MusicStatus,
   Rejected,
   LibraryChange,
@@ -212,6 +213,12 @@ export interface MockBackend extends Backend {
   inboxChanged(): void;
   /** Sends Music's status, as the app's look at Music would. */
   musicTell(status: MusicStatus): void;
+  /** The context menus shown, latest last, for tests. */
+  menus: { entries: MenuEntry[]; choose: (id: string) => void }[];
+  /** Picks an item of the latest context menu by its label, through submenus as `Parent › Item`, as a click would. */
+  pick(label: string): void;
+  /** The labels of the latest context menu's items, `-` for a separator, submenus as `Parent ›`. */
+  menuLabels(): string[];
 }
 
 const RATE = 44100;
@@ -382,7 +389,15 @@ export function mockBackend(delayMs = 150): MockBackend {
   const inboxListeners: (() => void)[] = [];
   let rejected: Rejected[] = [];
   const inboxFile = ([path, artist, title, score, fit]: (typeof inboxSongs)[number]): InboxFile => ({
-    row: { ...asRow([title, artist, 0], 0, []), id: "", path: `${inboxSettings.folder}/${path}`, key: "", added: "", genre: "" },
+    row: {
+      ...asRow([title, artist, 0], 0, []),
+      id: "",
+      path: `${inboxSettings.folder}/${path}`,
+      key: "",
+      // When each arrived on the NAS: a moment, not a day.
+      added: `2026-11-${String(10 - inboxSongs.findIndex((s) => s[0] === path)).padStart(2, "0")}T14:32:00Z`,
+      genre: "",
+    },
     djq: { fit, score, features: ["energy 0.8", "groove 0.7"], release: path.split("/")[1] ?? "", label: "", isrc: "" },
   });
   let music: MusicStatus = { state: "waiting", pending: 3, added: 0, note: "3 songs to add when Music has the DJ Library open" };
@@ -715,6 +730,33 @@ export function mockBackend(delayMs = 150): MockBackend {
       return music;
     },
     onMusicStatus: (listener) => musicListeners.push(listener),
+    menus: [],
+    contextMenu: async (entries, _x, _y, choose) => {
+      backend.menus.push({ entries, choose });
+    },
+    pick: (label) => {
+      const menu = backend.menus[backend.menus.length - 1];
+      if (!menu) throw new Error("no menu is open");
+      let entries = menu.entries;
+      const path = label.split(" › ");
+      for (const [i, part] of path.entries()) {
+        const found = entries.find((e) => !("separator" in e) && e.label === part);
+        if (!found || "separator" in found) throw new Error(`no ${label} in the menu`);
+        if ("items" in found) entries = found.items;
+        else if (i === path.length - 1) {
+          if (found.enabled === false) throw new Error(`${label} is disabled`);
+          return menu.choose(found.id);
+        }
+      }
+      throw new Error(`${label} is a submenu`);
+    },
+    menuLabels: () =>
+      (backend.menus[backend.menus.length - 1]?.entries ?? []).map((e) =>
+        "separator" in e ? "-" : "items" in e ? `${e.label} ›` : e.label,
+      ),
+    revealInFinder: async (path) => {
+      calls.push(`reveal ${path}`);
+    },
     musicTell: (status) => {
       music = status;
       musicListeners.forEach((listener) => listener(status));

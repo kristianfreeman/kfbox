@@ -111,3 +111,17 @@ export function onColour([r, g, b]: [number, number, number]): string {
 export function firstGenre(genre: string): string {
   return genre.split(/[;,/|]/)[0]?.trim() ?? "";
 }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** When a track joined the list, as the Added column shows it: `10 Nov 2026` for a date, and with the local time,
+ * `10 Nov 2026, 14:32`, for a moment (an Inbox file's arrival). Empty for none. */
+export function addedText(added: string): string {
+  if (!added) return "";
+  const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(added);
+  if (date) return `${Number(date[3])} ${MONTHS[Number(date[2]) - 1] ?? ""} ${date[1]}`;
+  const at = new Date(added);
+  if (Number.isNaN(at.getTime())) return added;
+  const time = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+  return `${at.getDate()} ${MONTHS[at.getMonth()]} ${at.getFullYear()}, ${time}`;
+}
