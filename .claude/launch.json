@@ -8,6 +8,20 @@
         "dev:web"
       ],
       "port": 1430
+    },
+    {
+      "name": "kfbox-redesign",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "-C",
+        ".worktrees/redesign-b",
+        "exec",
+        "vite",
+        "--port",
+        "1431",
+        "--strictPort"
+      ],
+      "port": 1431
     }
   ]
 }
